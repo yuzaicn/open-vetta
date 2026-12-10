@@ -69,6 +69,7 @@ type Router struct {
 func NewRouter() *Router {
 	r := &Router{handlers: make(map[string]Handler)}
 	r.Register(&newCmd{})
+	r.Register(&stopCmd{})
 	r.Register(&whoamiCmd{})
 	r.Register(&notifyCmd{})
 	r.Register(&helpCmd{router: r})
@@ -296,4 +297,21 @@ func (notifyCmd) Run(_ context.Context, env Env, _ []string) (Result, error) {
 	}
 	env.ChooseDeliveryChat()
 	return reply("好的，以后开启「通过 Claw 发送」的自动化结果都会发到这个对话。"), nil
+}
+
+// =============================================================================
+// /stop
+// =============================================================================
+
+// stopCmd handles /stop when the conversation is IDLE. While a turn is live,
+// router.HandleInbound intercepts /stop out-of-band before enqueueing so the
+// active turn aborts immediately instead of waiting behind a blocked tool or
+// approval prompt.
+type stopCmd struct{}
+
+func (stopCmd) Name() string { return "stop" }
+func (stopCmd) Help() string { return "`/stop` — 立即中止当前进行中的回合" }
+
+func (stopCmd) Run(_ context.Context, _ Env, _ []string) (Result, error) {
+	return reply("当前没有进行中的回合。"), nil
 }

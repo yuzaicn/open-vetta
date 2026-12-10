@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,12 +40,15 @@ type Router struct {
 	// the conversation root. Set via SetDatedCwd by the embedded host runtime.
 	datedCwd bool
 
-	mu     sync.Mutex
-	queues map[string]chan transport.InboundMessage
-	closed bool
+	mu             sync.Mutex
+	queues         map[string]chan transport.InboundMessage
+	activeSessions map[string]hostclient.HostSession
+	closed         bool
 	// onDeliveryChat reports chats proposed as the automation delivery target
 	// (see SetDeliveryChatHandler).
 	onDeliveryChat DeliveryChatHandler
+	// onApproval forwards out-of-band approval decisions before queue dispatch.
+	onApproval ApprovalHandler
 
 	wg sync.WaitGroup
 }
@@ -65,6 +69,7 @@ func New(
 		pool:            pool,
 		conversationCwd: conversationCwd,
 		queues:          make(map[string]chan transport.InboundMessage),
+		activeSessions:  make(map[string]hostclient.HostSession),
 	}
 }
 
@@ -107,6 +112,22 @@ func (r *Router) HandleInbound(ctx context.Context, msg transport.InboundMessage
 	}
 
 	key := convKey(msg.UserID, msg.ChatID)
+	// Out-of-band /stop bypasses the per-conversation queue so a live turn
+	// (e.g. waiting on a long tool call or approval) can be aborted immediately.
+	if isOutOfBandStop(msg.Text) {
+		if active := r.activeSessions[key]; active != nil {
+			r.mu.Unlock()
+			go r.abortLiveTurn(active, msg.ChatID)
+			return nil
+		}
+	}
+	if cb, ok := parseOutOfBandApproval(msg); ok {
+		if handler := r.onApproval; handler != nil {
+			r.mu.Unlock()
+			go handler(cb)
+			return nil
+		}
+	}
 	// Every private message is proposed, not only the first: the host ignores
 	// proposals while a target is set, and after the user clears it the next
 	// private message must be able to fill it again.
@@ -251,6 +272,9 @@ func (r *Router) runTurn(
 		return nil, fmt.Errorf("acquire session: %w", err)
 	}
 	defer acq.Release()
+	key := convKey(seed.UserID, seed.ChatID)
+	r.setActiveSession(key, acq.Session)
+	defer r.clearActiveSession(key, acq.Session)
 
 	// Persist the actual session path reported by the agent. This covers both
 	// a fresh session and a Legacy source that was migrated to a new Greenfield
@@ -418,4 +442,97 @@ func (r *Router) replyError(ctx context.Context, chatID string, err error) {
 	_, _ = r.getTransport().SendMessage(ctx, chatID, transport.OutboundMessage{
 		Text: fmt.Sprintf("error: %v", err),
 	})
+}
+
+func isOutOfBandStop(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	return trimmed == "/stop" || strings.HasPrefix(trimmed, "/stop ")
+}
+
+func (r *Router) setActiveSession(key string, sess hostclient.HostSession) {
+	r.mu.Lock()
+	r.activeSessions[key] = sess
+	r.mu.Unlock()
+}
+
+func (r *Router) clearActiveSession(key string, sess hostclient.HostSession) {
+	r.mu.Lock()
+	if r.activeSessions[key] == sess {
+		delete(r.activeSessions, key)
+	}
+	r.mu.Unlock()
+}
+
+func (r *Router) abortLiveTurn(sess hostclient.HostSession, chatID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := sess.Send(ctx, hostclient.Command{Type: hostclient.CommandTypeAbort}); err != nil {
+		r.replyError(ctx, chatID, fmt.Errorf("abort: %w", err))
+		return
+	}
+	_, _ = r.getTransport().SendMessage(ctx, chatID, transport.OutboundMessage{
+		Text: "已中止当前回合。",
+	})
+}
+
+// ApprovalCallback carries an out-of-band IM approval action for parent verification.
+type ApprovalCallback struct {
+	ApprovalID string
+	Decision   string // "approved" or "denied"
+	ApproverID string // immutable platform user ID
+	ChatID     string
+	Signature  string
+	ExpiresAt  int64
+}
+
+// ApprovalHandler receives out-of-band approval callbacks from Router.HandleInbound.
+type ApprovalHandler func(ApprovalCallback)
+
+// SetApprovalHandler registers the out-of-band approval callback forwarder.
+func (r *Router) SetApprovalHandler(fn ApprovalHandler) {
+	r.mu.Lock()
+	r.onApproval = fn
+	r.mu.Unlock()
+}
+
+// parseOutOfBandApproval recognizes card ActionID ("approval:<decision>:<id>:<expiresAt>:<sig>")
+// or text ("/approve <id> <expiresAt> <sig>", "/deny <id> <expiresAt> <sig>").
+func parseOutOfBandApproval(msg transport.InboundMessage) (ApprovalCallback, bool) {
+	var decision, approvalID, expStr, sig string
+	if strings.HasPrefix(msg.ActionID, "approval:") {
+		parts := strings.Split(msg.ActionID, ":")
+		if len(parts) != 5 {
+			return ApprovalCallback{}, false
+		}
+		decision, approvalID, expStr, sig = parts[1], parts[2], parts[3], parts[4]
+	} else {
+		fields := strings.Fields(strings.TrimSpace(msg.Text))
+		if len(fields) != 4 {
+			return ApprovalCallback{}, false
+		}
+		switch fields[0] {
+		case "/approve":
+			decision = "approved"
+		case "/deny":
+			decision = "denied"
+		default:
+			return ApprovalCallback{}, false
+		}
+		approvalID, expStr, sig = fields[1], fields[2], fields[3]
+	}
+	if decision != "approved" && decision != "denied" {
+		return ApprovalCallback{}, false
+	}
+	expiresAt, err := strconv.ParseInt(expStr, 10, 64)
+	if err != nil || approvalID == "" || sig == "" || expiresAt <= 0 {
+		return ApprovalCallback{}, false
+	}
+	return ApprovalCallback{
+		ApprovalID: approvalID,
+		Decision:   decision,
+		ApproverID: msg.UserID,
+		ChatID:     msg.ChatID,
+		Signature:  sig,
+		ExpiresAt:  expiresAt,
+	}, true
 }

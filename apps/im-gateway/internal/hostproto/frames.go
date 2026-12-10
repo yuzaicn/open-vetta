@@ -53,7 +53,20 @@ const (
 	TypeAutomationDelivery       = "automation_delivery"
 	TypeAutomationDeliveryResult = "automation_delivery_result"
 	TypeDeliveryChat             = "delivery_chat"
+	TypeApprovalDecide           = "approval_decide"
 )
+
+// ApprovalDecideEvent forwards an out-of-band IM approval action to vetta-hostd
+// for HMAC and authorizedApprovers verification. Never trusted without verification.
+type ApprovalDecideEvent struct {
+	Type       string `json:"type"` // always TypeApprovalDecide
+	ApprovalID string `json:"approvalId"`
+	Decision   string `json:"decision"` // "approved" or "denied"
+	ApproverID string `json:"approverId"`
+	ChatID     string `json:"chatId"`
+	Signature  string `json:"signature"`
+	ExpiresAt  int64  `json:"expiresAt"`
+}
 
 // Transport status values reported on TypeStatus events.
 //
@@ -216,6 +229,15 @@ type InitFrame struct {
 	// the Vetta.app executable path + the `--agent-rpc` discriminator so
 	// the spawned Electron process short-circuits into coding-agent's main.
 	CodingAgent *CodingAgentSpec `json:"codingAgent,omitempty"`
+	// RemoteHost, when non-nil, switches the gateway from spawning local
+	// coding-agent subprocesses to connecting over UDS to vetta-hostd.
+	RemoteHost *RemoteHostSpec `json:"remoteHost,omitempty"`
+}
+
+// RemoteHostSpec configures the UDS single-writer hostclient/remote transport.
+type RemoteHostSpec struct {
+	SocketPath string `json:"socketPath"`
+	Token      string `json:"token"`
 }
 
 // CodingAgentSpec describes the executable the sidecar should spawn for
