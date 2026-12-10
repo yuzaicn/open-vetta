@@ -24,6 +24,13 @@ export interface AgentAbilitySelection {
 
 export type AgentProfileScope = { readonly kind: "library" } | { readonly kind: "team"; readonly teamId: string };
 
+export interface AgentHostBindingRef {
+	readonly hostId: string;
+	readonly enabled: boolean;
+	readonly workspacePath?: string;
+	readonly agentDir?: string;
+}
+
 export interface AgentProfile {
 	readonly id: string;
 	readonly revision: number;
@@ -40,6 +47,8 @@ export interface AgentProfile {
 	readonly copiedFrom?: string;
 	/** 提供方；缺省即用户自建。扩展提供的档案由提供方维护，宿主不允许删除。 */
 	readonly source?: AgentResourceSource;
+	/** 可选托管主机绑定：指向远端 vetta-hostd，缺省按本机运行。 */
+	readonly hostBinding?: AgentHostBindingRef;
 	readonly createdAt: number;
 	readonly updatedAt: number;
 }
