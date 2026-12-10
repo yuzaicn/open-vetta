@@ -149,7 +149,13 @@
 			"@vetta/toolkit/versioned-config": ["./packages/toolkit/src/versioned-config.ts"],
 			"@vetta/toolkit/config-store": ["./packages/toolkit/src/config-store.ts"],
 			"@vetta/toolkit/file-migrations": ["./packages/toolkit/src/file-migrations.ts"],
-			"@vetta/toolkit/*": ["./packages/toolkit/src/*"]
+			"@vetta/toolkit/*": ["./packages/toolkit/src/*"],
+			"@vetta/host-protocol": ["./packages/host-protocol/src/index.ts"],
+			"@vetta/host-protocol/schemas": ["./packages/host-protocol/src/schemas.ts"],
+			"@vetta/host-protocol/signing": ["./packages/host-protocol/src/signing.ts"],
+			"@vetta/host-protocol/*": ["./packages/host-protocol/src/*"],
+			"@vetta/host-client": ["./packages/host-client/src/index.ts"],
+			"@vetta/host-client/*": ["./packages/host-client/src/*"]
 		}
 	},
 	"include": [
@@ -196,6 +202,9 @@
 		"apps/cli-host/src/**/*",
 		"apps/cli-host/test/**/*",
 		"packages/toolkit/src/**/*",
+		"packages/host-protocol/src/**/*",
+		"packages/host-client/src/**/*",
+		"apps/host-daemon/src/**/*",
 		"packages/coding-agent/examples/**/*"
 	],
 	"exclude": ["**/dist/**"]

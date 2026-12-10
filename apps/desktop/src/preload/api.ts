@@ -1,3 +1,4 @@
+import type { DesktopManagedHostsApi } from "../main/managed-hosts/ipc-contract.js";
 import type { BrowserCaptureApi } from "../shared/browser-capture.js";
 import type { DesktopMarkdownApi } from "../shared/markdown-ipc.js";
 import type { MessageAnnotationsApi } from "../shared/message-annotations.js";
@@ -145,6 +146,7 @@ export interface DesktopApi {
 	sessionPins: DesktopSessionPinsApi;
 	runtimeConfiguration: DesktopRuntimeConfigurationApi;
 	appshot: DesktopAppshotApi;
+	managedHosts: DesktopManagedHostsApi;
 }
 
 declare global {

@@ -39,6 +39,9 @@ const TeamChatPage = lazyRoutePage(async () => ({
 	default: (await import("./domains/conversation/connectors/team/TeamChatPage")).TeamChatPage,
 }));
 const SettingsPage = lazyRoutePage(loadSettingsPage);
+const ManagedHostsPage = lazyRoutePage(async () => ({
+	default: (await import("./features/managed-hosts/ManagedHostsPage")).ManagedHostsPage,
+}));
 const ProjectDetailPage = lazyRoutePage(async () => ({
 	default: (await import("./domains/project/components/ProjectDetailPage")).ProjectDetailPage,
 }));
@@ -263,6 +266,12 @@ const pluginWorkspaceViewRoute = createRoute({
 	pendingComponent: NoPendingComponent,
 });
 
+const managedHostsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/managed-hosts",
+	component: ManagedHostsPage,
+});
+
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	automationRoute,
@@ -286,6 +295,7 @@ const routeTree = rootRoute.addChildren([
 	legacyNewSessionRoute,
 	sessionViewerRoute,
 	pluginWorkspaceViewRoute,
+	managedHostsRoute,
 	themePageRoute,
 ]);
 

@@ -1,5 +1,6 @@
 import type { WebContents } from "electron";
 import type { ActionApprovalBroker } from "../app-actions/approval-broker.js";
+import { registerManagedHostsIpc } from "../managed-hosts/managed-hosts-ipc.js";
 import { getMessageAnnotationService } from "../message-annotations/host.js";
 import { registerNotificationIpc } from "../notifications/index.js";
 import type { PluginActionService } from "../plugins/plugin-action-service.js";
@@ -74,6 +75,7 @@ interface IpcTeardown {
 	teardownProjects: () => void;
 	teardownSpaces: () => void;
 	teardownSsh: () => void;
+	teardownManagedHosts: () => void;
 	teardownStorage: () => void;
 	teardownWebhook: () => void;
 	teardownRuntimes: () => void;
@@ -129,6 +131,7 @@ export function registerAllIpc(
 		teardownProjects: registerProjectsIpc(),
 		teardownSpaces: registerSpacesIpc(),
 		teardownSsh: registerSshIpc(),
+		teardownManagedHosts: registerManagedHostsIpc(),
 		teardownStorage: registerStorageIpc(),
 		teardownWebhook: registerWebhookIpc(),
 		teardownRuntimes: registerRuntimesIpc(),
@@ -177,6 +180,7 @@ export function teardownAllIpc(teardown: IpcTeardown): void {
 	teardown.teardownProjects();
 	teardown.teardownSpaces();
 	teardown.teardownSsh();
+	teardown.teardownManagedHosts();
 	teardown.teardownStorage();
 	teardown.teardownWebhook();
 	teardown.teardownRuntimes();
