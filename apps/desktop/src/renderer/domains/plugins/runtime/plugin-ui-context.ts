@@ -419,6 +419,9 @@ export function createPluginUiApi({
 		if (contribution.useMeta !== undefined && typeof contribution.useMeta !== "function") {
 			throw new Error("Activity tab useMeta must be a function");
 		}
+		if (contribution.order !== undefined && !Number.isFinite(contribution.order)) {
+			throw new Error("Activity tab order must be a finite number");
+		}
 		if (
 			contribution.defaultWidth !== undefined &&
 			contribution.defaultWidth !== "max" &&
@@ -438,6 +441,7 @@ export function createPluginUiApi({
 			icon: resolvePluginContributionIcon(contribution.icon, plugin.iconUrl, "h-4 w-4"),
 			component: contribution.component,
 			scope_use: contribution.scope_use,
+			order: contribution.order,
 			initiallyVisible: contribution.initiallyVisible,
 			retention: contribution.retention,
 			keepAliveWhenAvailable: contribution.keepAliveWhenAvailable,
