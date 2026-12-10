@@ -57,6 +57,7 @@ export class AgentSession {
 	private readonly continuationContext: SessionContextRecord[] = [];
 	private readonly nextTurnContext: SessionContextRecord[] = [];
 	private contextWrite: Promise<void> = Promise.resolve();
+	private recovery: Promise<void> | undefined;
 	private readonly continuationWaiters: Array<{
 		resolve(): void;
 		reject(error: unknown): void;
@@ -433,6 +434,31 @@ export class AgentSession {
 			]);
 		} finally {
 			if (timer) clearTimeout(timer);
+		}
+	}
+
+	async recover(): Promise<void> {
+		if (this.currentState === "closed" || this.currentState === "closing") {
+			throw sessionClosedError();
+		}
+		if (this.currentState === "running" || this.currentState === "cancelling") {
+			throw sessionBusyError();
+		}
+		if (this.currentState === "idle") return;
+		if (this.recovery) return this.recovery;
+
+		const run = (async () => {
+			await this.contextWrite;
+			await this.pipeline.resumeSession(this.identity.sessionId);
+			if (this.currentState === "recovery_required") {
+				this.currentState = "idle";
+			}
+		})();
+		this.recovery = run;
+		try {
+			await run;
+		} finally {
+			if (this.recovery === run) this.recovery = undefined;
 		}
 	}
 

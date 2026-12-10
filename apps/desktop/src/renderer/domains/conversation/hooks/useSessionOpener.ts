@@ -38,6 +38,7 @@ import {
 	type SessionExecutionMode,
 	selectedModelAtom,
 	sessionsMapAtom,
+	setSessionRecoveryRequiredAtom,
 } from "@shared/store/atoms";
 import { setQueueForSessionAtom, setQueuePausedAtom } from "@shared/store/message-queue-atoms";
 import { assignSpace, spacesAtom } from "@shared/store/spaces";
@@ -125,6 +126,7 @@ export function useSessionOpener(): SessionOpenerController {
 	const setActiveToolNames = useSetAtom(activeToolNamesAtom);
 	const setCurrentScenario = useSetAtom(currentScenarioAtom);
 	const applySessionHydrationState = useSetAtom(applySessionHydrationStateAtom);
+	const setSessionRecoveryRequired = useSetAtom(setSessionRecoveryRequiredAtom);
 	const setIsCompacting = useSetAtom(isCompactingAtom);
 	const setRetryProgress = useSetAtom(retryProgressAtom);
 	const setInlineFilePreview = useSetAtom(inlineFilePreviewAtom);
@@ -634,6 +636,7 @@ export function useSessionOpener(): SessionOpenerController {
 
 			// The running Turn's messages come from the attach replay; only the busy state is set here.
 			if (state.isStreaming) setActiveSessionStreaming(true);
+			setSessionRecoveryRequired({ runtimeId: sessionId, required: Boolean(state.recoveryRequired) });
 
 			// 现有会话到这里才一次性发布完整 Runtime identity；新会话若血缘等字段
 			// 未变化则复用早期 identity，不制造第二次全局订阅更新。
@@ -732,6 +735,7 @@ export function useSessionOpener(): SessionOpenerController {
 			resetEventBuffers,
 			holdFeedWrites,
 			releaseFeedWrites,
+			setSessionRecoveryRequired,
 		],
 	);
 

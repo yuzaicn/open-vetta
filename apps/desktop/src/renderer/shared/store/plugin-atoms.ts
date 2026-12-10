@@ -447,6 +447,7 @@ export const currentScenarioAtom = atom<ConversationScenario | null>(null);
 /** A card renderer registered by a loaded plugin, keyed by `type`. */
 export interface RegisteredCardRenderer {
 	pluginId: string;
+	activationId?: string;
 	/** Plugin-owned, globally-unique card type (matches a descriptor's `type`). */
 	type: string;
 	component: PluginCardRendererContribution["component"];

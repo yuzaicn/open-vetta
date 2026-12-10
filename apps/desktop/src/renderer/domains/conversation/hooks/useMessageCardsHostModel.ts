@@ -204,6 +204,7 @@ export function useMessageCardsHostModel(
 			resolved.push({
 				id: `${c.anchorId}:${c.descriptor.type}:${c.descriptor.key ?? i}`,
 				pluginId: renderer.pluginId,
+				...(renderer.activationId ? { activationId: renderer.activationId } : {}),
 				descriptor: c.descriptor,
 				pending: c.pending,
 				Component: renderer.component as ComponentType<PluginCardProps>,

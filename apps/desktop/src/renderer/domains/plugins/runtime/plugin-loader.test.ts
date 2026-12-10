@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	closeRendererSession: vi.fn(),
 	logInfo: vi.fn(),
 	logError: vi.fn(),
+	deferUntilDrained: vi.fn<(pluginId: string, activationId: string, onDrained: () => void) => boolean>(() => false),
 }));
 
 vi.mock("./plugin-agent-context", () => ({
@@ -23,6 +24,10 @@ vi.mock("./plugin-agent-context", () => ({
 }));
 vi.mock("./plugin-context", () => ({ createPluginContext: mocks.createContext }));
 vi.mock("./plugin-host-apis", () => ({ createPluginSecretsApi: () => ({}) }));
+vi.mock("./plugin-host-bridge", () => ({
+	deferUntilAgentActivationDrained: (pluginId: string, activationId: string, onDrained: () => void) =>
+		mocks.deferUntilDrained(pluginId, activationId, onDrained),
+}));
 vi.mock("./plugin-module-loader", () => ({
 	loadPluginDefinition: async () => ({ activate: mocks.activate, deactivate: mocks.deactivate }),
 }));
@@ -59,6 +64,12 @@ const plugin = {
 beforeEach(() => {
 	mocks.events.length = 0;
 	vi.clearAllMocks();
+	mocks.activate.mockReset();
+	mocks.deactivate.mockReset();
+	mocks.deactivate.mockImplementation(async () => {
+		mocks.events.push("activation:deactivate");
+	});
+	mocks.deferUntilDrained.mockReturnValue(false);
 	vi.stubGlobal("window", {
 		vetta: {
 			plugins: {
@@ -131,5 +142,47 @@ describe("loadPlugin activation lifecycle", () => {
 			"renderer:close:session-1",
 			"host:close:session-1",
 		]);
+	});
+
+	it("defers closing the capability session until leased agent handlers drain unless immediate", async () => {
+		let triggerDrained: (() => void) | undefined;
+		mocks.deferUntilDrained.mockImplementation((_pluginId, _activationId, onDrained) => {
+			triggerDrained = onDrained;
+			return true;
+		});
+
+		const loaded = await loadPlugin(plugin, () => mocks.events.push("local:changed"));
+		mocks.events.length = 0;
+
+		await loaded.dispose();
+
+		expect(mocks.events).toEqual([
+			"activation:deactivate",
+			"agent:clear",
+			"styles:dispose",
+			"labels:clear",
+			"local:changed",
+		]);
+		expect(triggerDrained).toBeTypeOf("function");
+
+		triggerDrained?.();
+		await Promise.resolve();
+		expect(mocks.events.slice(-2)).toEqual(["renderer:close:session-1", "host:close:session-1"]);
+	});
+
+	it("closes the capability session immediately when disposed with immediate: true", async () => {
+		let drainRegistered = false;
+		mocks.deferUntilDrained.mockImplementation(() => {
+			drainRegistered = true;
+			return true;
+		});
+
+		const loaded = await loadPlugin(plugin, () => mocks.events.push("local:changed"));
+		mocks.events.length = 0;
+
+		await loaded.dispose({ immediate: true });
+
+		expect(drainRegistered).toBe(false);
+		expect(mocks.events.slice(-2)).toEqual(["renderer:close:session-1", "host:close:session-1"]);
 	});
 });

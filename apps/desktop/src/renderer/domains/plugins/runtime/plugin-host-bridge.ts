@@ -366,27 +366,92 @@ function startHookRequestListener(): void {
 	});
 }
 
+function getActivationDrainListeners(): Map<string, Set<() => void>> {
+	if (!runtimeState.activationDrainListeners) {
+		(runtimeState as { activationDrainListeners?: Map<string, Set<() => void>> }).activationDrainListeners =
+			new Map();
+	}
+	return runtimeState.activationDrainListeners!;
+}
+
+function activationDrainKey(pluginId: string, activationId: string): string {
+	return `${pluginId}:${activationId}`;
+}
+
+function hasRetainedAgentHandlers(pluginId: string, activationId: string): boolean {
+	const prefix = `${pluginId}:`;
+	for (const map of [agentToolHandlers, agentHookHandlers, continuationHandlers, systemPromptHandlers]) {
+		for (const [key, entry] of map) {
+			if (key.startsWith(prefix) && entry.activationId === activationId) return true;
+		}
+	}
+	return false;
+}
+
+function notifyActivationDrained(pluginId: string, activationId: string | undefined): void {
+	if (!activationId) return;
+	if (hasRetainedAgentHandlers(pluginId, activationId)) return;
+	const drainMap = getActivationDrainListeners();
+	const drainKey = activationDrainKey(pluginId, activationId);
+	const listeners = drainMap.get(drainKey);
+	if (!listeners || listeners.size === 0) return;
+	drainMap.delete(drainKey);
+	for (const listener of listeners) listener();
+}
+
+/**
+ * 若该 activation 仍有受主进程 generation lease 保护的 agent handler 尚未释放，
+ * 注册排空回调并返回 true，让调用方延后关闭 capability session，避免进行中 Turn 报 session is not active。
+ */
+export function deferUntilAgentActivationDrained(
+	pluginId: string,
+	activationId: string,
+	onDrained: () => void,
+): boolean {
+	if (!hasRetainedAgentHandlers(pluginId, activationId)) return false;
+	const drainMap = getActivationDrainListeners();
+	const drainKey = activationDrainKey(pluginId, activationId);
+	const listeners = drainMap.get(drainKey) ?? new Set<() => void>();
+	listeners.add(onDrained);
+	drainMap.set(drainKey, listeners);
+	return true;
+}
+
+/** 宿主整体卸载时立即触发所有挂起的排空回调，避免 HMR 或卸载后残留未关闭的 capability session。 */
+export function flushDeferredAgentActivationDrains(): void {
+	const drainMap = getActivationDrainListeners();
+	if (drainMap.size === 0) return;
+	const pending = [...drainMap.values()];
+	drainMap.clear();
+	for (const listeners of pending) {
+		for (const listener of listeners) listener();
+	}
+}
+
 function startHookReleaseListener(): void {
 	if (runtimeState.listenerStarted.hookRelease) return;
 	runtimeState.listenerStarted.hookRelease = true;
 	window.vetta.plugins.onAgentHandlerReleased((event) => {
 		const key = handlerKey(event.pluginId, event.handlerId, event.activationId);
-		if (event.kind === "tool") releaseHandler(agentToolHandlers, key, event.activationId);
-		else if (event.kind === "hook") releaseHandler(agentHookHandlers, key, event.activationId);
-		else if (event.kind === "continuation") releaseHandler(continuationHandlers, key, event.activationId);
-		else releaseHandler(systemPromptHandlers, key, event.activationId);
+		if (event.kind === "tool") releaseHandler(agentToolHandlers, key, event.pluginId, event.activationId);
+		else if (event.kind === "hook") releaseHandler(agentHookHandlers, key, event.pluginId, event.activationId);
+		else if (event.kind === "continuation")
+			releaseHandler(continuationHandlers, key, event.pluginId, event.activationId);
+		else releaseHandler(systemPromptHandlers, key, event.pluginId, event.activationId);
 	});
 }
 
 function releaseHandler<T extends { activationId?: string }>(
 	handlers: Map<string, T>,
 	key: string,
+	pluginId: string,
 	activationId: string | undefined,
 ): void {
 	const entry = handlers.get(key);
 	if (!entry) return;
 	if (activationId !== undefined && entry.activationId !== activationId) return;
 	handlers.delete(key);
+	notifyActivationDrained(pluginId, entry.activationId ?? activationId);
 }
 
 function startAppActionRequestListener(): void {
@@ -639,6 +704,7 @@ export function registerPluginAgentToolHandler(options: {
 			const entry = agentToolHandlers.get(key);
 			if (entry?.handler === options.handler) {
 				agentToolHandlers.delete(key);
+				notifyActivationDrained(options.pluginId, options.activationId);
 			}
 		},
 	};
@@ -659,7 +725,10 @@ export function registerPluginAgentHookHandler(options: {
 	});
 	return {
 		dispose: () => {
-			if (agentHookHandlers.get(key)?.handler === options.handler) agentHookHandlers.delete(key);
+			if (agentHookHandlers.get(key)?.handler === options.handler) {
+				agentHookHandlers.delete(key);
+				notifyActivationDrained(options.pluginId, options.activationId);
+			}
 		},
 	};
 }
@@ -701,6 +770,7 @@ export function registerPluginContinuationHandler(options: {
 		dispose: () => {
 			if (continuationHandlers.get(key)?.handler === options.handler) {
 				continuationHandlers.delete(key);
+				notifyActivationDrained(options.pluginId, options.activationId);
 			}
 		},
 	};
@@ -719,6 +789,7 @@ export function registerPluginSystemPromptHandler(options: {
 		dispose: () => {
 			if (systemPromptHandlers.get(key)?.handler === options.handler) {
 				systemPromptHandlers.delete(key);
+				notifyActivationDrained(options.pluginId, options.activationId);
 			}
 		},
 	};

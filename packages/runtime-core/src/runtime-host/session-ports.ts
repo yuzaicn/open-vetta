@@ -50,6 +50,7 @@ export interface RuntimeSessionTurnControl {
 	continue(): Promise<void>;
 	retry(): Promise<void>;
 	abort(): Promise<void>;
+	recover?(): Promise<void>;
 }
 
 /** 已适配为宿主稳定 SessionEvent 的会话事件流。 */
@@ -77,6 +78,7 @@ export type RuntimeSessionState = Pick<
 	| "model"
 	| "thinkingLevel"
 	| "isStreaming"
+	| "recoveryRequired"
 	| "messageCount"
 	| "contextPercent"
 	| "contextTokens"

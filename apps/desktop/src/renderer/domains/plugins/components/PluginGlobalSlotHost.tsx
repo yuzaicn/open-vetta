@@ -33,13 +33,14 @@ import {
 	type RegisteredTurnCard,
 	syncHardIsolationContributionModes,
 } from "@shared/store/atoms";
+import { waitForCommittedPaint } from "@shared/lib/committed-paint";
 import type { PluginsChangedEvent } from "@preload/api";
 import { getDefaultStore, useSetAtom } from "jotai";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { PluginGlobalSlotContribution } from "@vetta-org/plugin-sdk";
 import { markPluginHostLoading, markPluginHostReady } from "../runtime/plugin-events";
 import { disposePlugins } from "../runtime/plugin-disposal";
-import { installPluginHostBridge } from "../runtime/plugin-host-bridge";
+import { flushDeferredAgentActivationDrains, installPluginHostBridge } from "../runtime/plugin-host-bridge";
 import { installPluginHostShim } from "../runtime/plugin-host-shim";
 import { PluginI18nBoundary } from "../runtime/plugin-i18n";
 import { loadPlugin, type LoadedPlugin } from "../runtime/plugin-loader";
@@ -167,10 +168,17 @@ export function PluginGlobalSlotHost(): JSX.Element | null {
 				markPluginHostReady();
 			}
 			setHostLoading(false);
-			await disposePlugins(
-				previousPlugins.filter((plugin) => !loadedPlugins.includes(plugin)),
-				"snapshot-replaced",
-			);
+			const replacedPlugins = previousPlugins.filter((plugin) => !loadedPlugins.includes(plugin));
+			if (replacedPlugins.length > 0) {
+				// 等 React 提交新插件贡献并卸载旧组件后再关闭旧 capability session，
+				// 避免已挂载的卡片/面板（如 vetta-generative-ui）在卸载前调 storage.readFile 命中已关会话。
+				await waitForCommittedPaint();
+				await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+				await disposePlugins(
+					replacedPlugins,
+					unmountedRef.current ? "host-unmounted" : "snapshot-replaced",
+				);
+			}
 		});
 		pluginHostLifecycle = lifecycle.catch((error: unknown) => {
 			logPluginRuntimeError("snapshot replacement failed", { stage: "replace-snapshot" }, error);
@@ -185,6 +193,7 @@ export function PluginGlobalSlotHost(): JSX.Element | null {
 			loadedPluginsRef.current = [];
 			pluginHostLifecycle = pluginHostLifecycle
 				.then(async () => {
+					flushDeferredAgentActivationDrains();
 					await disposePlugins(activePlugins, "host-unmounted");
 				})
 				.catch((error: unknown) => {
@@ -389,6 +398,7 @@ export function PluginGlobalSlotHost(): JSX.Element | null {
 		const cardRenderers: RegisteredCardRenderer[] = plugins.flatMap((plugin) =>
 			plugin.cardRenderers.map((renderer) => ({
 				pluginId: plugin.id,
+				...(plugin.activationId ? { activationId: plugin.activationId } : {}),
 				type: renderer.type,
 				component: renderer.component,
 				title: renderer.title,
