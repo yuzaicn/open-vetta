@@ -10,6 +10,8 @@ export interface ResolvedCard {
 	id: string;
 	/** Owning plugin id (drives the i18n boundary for the rendered component). */
 	pluginId: string;
+	/** Owning activation id; changes on plugin reload so the card remounts against the fresh session. */
+	activationId?: string;
 	descriptor: CardDescriptor;
 	/** True while synthesized from an in-flight tool (renderer shows a skeleton). */
 	pending: boolean;
@@ -20,10 +22,15 @@ export interface ResolvedCard {
 	icon?: ReactNode;
 }
 
-class CardErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class CardErrorBoundary extends Component<{ children: ReactNode; resetKey: unknown }, { failed: boolean }> {
 	state = { failed: false };
 	static getDerivedStateFromError(): { failed: boolean } {
 		return { failed: true };
+	}
+	componentDidUpdate(prevProps: { resetKey: unknown }): void {
+		if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
+			this.setState({ failed: false });
+		}
 	}
 	componentDidCatch(error: Error, info: ErrorInfo): void {
 		console.error("Plugin card failed", error, info.componentStack);
@@ -35,10 +42,11 @@ class CardErrorBoundary extends Component<{ children: ReactNode }, { failed: boo
 
 function CardBody({ card, message }: { card: ResolvedCard; message: ConversationMessage }): JSX.Element {
 	const { Component: Renderer } = card;
+	const resetKey = card.activationId ?? Renderer;
 	return (
-		<CardErrorBoundary>
+		<CardErrorBoundary resetKey={resetKey}>
 			<PluginI18nBoundary pluginId={card.pluginId}>
-				<Renderer descriptor={card.descriptor} pending={card.pending} message={message} />
+				<Renderer key={card.activationId} descriptor={card.descriptor} pending={card.pending} message={message} />
 			</PluginI18nBoundary>
 		</CardErrorBoundary>
 	);

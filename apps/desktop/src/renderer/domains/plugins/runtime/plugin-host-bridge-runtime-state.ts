@@ -51,6 +51,7 @@ export interface PluginHostBridgeRuntimeState {
 	readonly appActionInvocations: Map<string, { controller: AbortController; handlerKey: string }>;
 	readonly continuationHandlers: Map<string, PluginContinuationHandlerEntry>;
 	readonly systemPromptHandlers: Map<string, PluginSystemPromptHandlerEntry>;
+	readonly activationDrainListeners?: Map<string, Set<() => void>>;
 	readonly mediaProviderHandlers: Map<string, PluginMediaProviderRegistration>;
 	readonly ocrProviderHandlers: Map<string, OcrProviderRegistration>;
 	readonly ocrProviderInvocations: Map<string, AbortController>;
@@ -106,6 +107,7 @@ function createPluginHostBridgeRuntimeState(): PluginHostBridgeRuntimeState {
 		appActionInvocations: new Map(),
 		continuationHandlers: new Map(),
 		systemPromptHandlers: new Map(),
+		activationDrainListeners: new Map(),
 		mediaProviderHandlers: new Map(),
 		ocrProviderHandlers: new Map(),
 		ocrProviderInvocations: new Map(),

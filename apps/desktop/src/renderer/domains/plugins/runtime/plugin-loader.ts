@@ -4,6 +4,7 @@ import { PluginActivationCleanupController } from "./plugin-activation-cleanup";
 import { clearAgentToolLabelsForPlugin } from "./plugin-agent-context";
 import { createPluginContext } from "./plugin-context";
 import { createPluginSecretsApi } from "./plugin-host-apis";
+import { deferUntilAgentActivationDrained } from "./plugin-host-bridge";
 import { type LoadedPlugin, PluginLocalContributions } from "./plugin-local-contributions";
 import { loadPluginDefinition } from "./plugin-module-loader";
 import { pluginRendererCapabilityHost } from "./plugin-renderer-capability-host";
@@ -43,12 +44,9 @@ export async function loadPlugin(plugin: InstalledPlugin, onChanged: () => void)
 	const closeCapabilitySession = async (): Promise<void> => {
 		if (capabilitySessionId === undefined) return;
 		const sessionId = capabilitySessionId;
+		capabilitySessionId = undefined;
 		pluginRendererCapabilityHost.closeSession(sessionId);
-		try {
-			await window.vetta.plugins.internalCapabilities.closeSession(sessionId);
-		} finally {
-			capabilitySessionId = undefined;
-		}
+		await window.vetta.plugins.internalCapabilities.closeSession(sessionId);
 	};
 	try {
 		await window.vetta.plugins.beginAgentContributionsLoad(plugin.id, activationId);
@@ -91,49 +89,70 @@ export async function loadPlugin(plugin: InstalledPlugin, onChanged: () => void)
 			stage: "active",
 			count: pendingRuntimeRegistrations.length,
 		});
-		return contributions.toLoadedPlugin(plugin, async () => {
-			logPluginRuntimeInfo("deactivation started", {
-				...logFields,
-				capabilitySessionId: capabilitySessionDiagnosticId,
-				stage: "plugin-cleanup",
-			});
-			try {
+		return contributions.toLoadedPlugin(
+			plugin,
+			async (disposeOptions) => {
+				logPluginRuntimeInfo("deactivation started", {
+					...logFields,
+					capabilitySessionId: capabilitySessionDiagnosticId,
+					stage: "plugin-cleanup",
+				});
 				try {
-					await activationCleanup.dispose().catch((error: unknown) => {
-						logPluginRuntimeError(
-							"deactivation stage failed",
-							{ ...logFields, capabilitySessionId: capabilitySessionDiagnosticId, stage: "plugin-cleanup" },
-							error,
-						);
-						throw error;
-					});
-				} finally {
-					await Promise.resolve(definition?.deactivate?.()).catch((error: unknown) => {
-						logPluginRuntimeError(
-							"deactivation stage failed",
-							{
-								...logFields,
-								capabilitySessionId: capabilitySessionDiagnosticId,
-								stage: "definition-deactivate",
-							},
-							error,
-						);
-						throw error;
-					});
-				}
-			} finally {
-				try {
-					await window.vetta.plugins.clearAgentContributions(plugin.id, activationId);
+					try {
+						await activationCleanup.dispose().catch((error: unknown) => {
+							logPluginRuntimeError(
+								"deactivation stage failed",
+								{ ...logFields, capabilitySessionId: capabilitySessionDiagnosticId, stage: "plugin-cleanup" },
+								error,
+							);
+							throw error;
+						});
+					} finally {
+						await Promise.resolve(definition?.deactivate?.()).catch((error: unknown) => {
+							logPluginRuntimeError(
+								"deactivation stage failed",
+								{
+									...logFields,
+									capabilitySessionId: capabilitySessionDiagnosticId,
+									stage: "definition-deactivate",
+								},
+								error,
+							);
+							throw error;
+						});
+					}
 				} finally {
 					try {
-						disposeLocalContributions();
+						await window.vetta.plugins.clearAgentContributions(plugin.id, activationId);
 					} finally {
-						await closeCapabilitySession();
+						try {
+							disposeLocalContributions();
+						} finally {
+							const deferred =
+								!disposeOptions?.immediate &&
+								deferUntilAgentActivationDrained(plugin.id, activationId, () => {
+									void closeCapabilitySession().catch((error: unknown) => {
+										logPluginRuntimeError(
+											"deferred capability session close failed",
+											{
+												...logFields,
+												capabilitySessionId: capabilitySessionDiagnosticId,
+												stage: "close-session",
+											},
+											error,
+										);
+									});
+								});
+							if (!deferred) {
+								await closeCapabilitySession();
+							}
+						}
 					}
 				}
-			}
-			logPluginRuntimeInfo("deactivation completed", { ...logFields, stage: "closed" });
-		});
+				logPluginRuntimeInfo("deactivation completed", { ...logFields, stage: "closed" });
+			},
+			activationId,
+		);
 	} catch (error) {
 		logPluginRuntimeError(
 			"activation failed",
