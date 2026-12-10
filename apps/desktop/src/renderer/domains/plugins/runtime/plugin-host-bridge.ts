@@ -417,6 +417,17 @@ export function deferUntilAgentActivationDrained(
 	return true;
 }
 
+/** 宿主整体卸载时立即触发所有挂起的排空回调，避免 HMR 或卸载后残留未关闭的 capability session。 */
+export function flushDeferredAgentActivationDrains(): void {
+	const drainMap = getActivationDrainListeners();
+	if (drainMap.size === 0) return;
+	const pending = [...drainMap.values()];
+	drainMap.clear();
+	for (const listeners of pending) {
+		for (const listener of listeners) listener();
+	}
+}
+
 function startHookReleaseListener(): void {
 	if (runtimeState.listenerStarted.hookRelease) return;
 	runtimeState.listenerStarted.hookRelease = true;

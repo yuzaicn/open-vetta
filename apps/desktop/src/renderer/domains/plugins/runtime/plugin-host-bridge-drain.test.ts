@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	deferUntilAgentActivationDrained,
+	flushDeferredAgentActivationDrains,
 	installPluginHostBridge,
 	registerPluginAgentToolHandler,
 } from "./plugin-host-bridge";
@@ -19,9 +20,13 @@ describe("deferUntilAgentActivationDrained", () => {
 	});
 
 	it("returns false immediately when no agent handlers remain for the activation", () => {
-		const onDrained = vi.fn();
-		expect(deferUntilAgentActivationDrained("vetta-generative-ui", "act-empty", onDrained)).toBe(false);
-		expect(onDrained).not.toHaveBeenCalled();
+		let drainedCount = 0;
+		expect(
+			deferUntilAgentActivationDrained("vetta-generative-ui", "act-empty", () => {
+				drainedCount += 1;
+			}),
+		).toBe(false);
+		expect(drainedCount).toBe(0);
 	});
 
 	it("invokes onDrained only after the last leased handler for that activation is released", () => {
@@ -81,14 +86,44 @@ describe("deferUntilAgentActivationDrained", () => {
 			api: {} as never,
 		});
 
-		const onDrained = vi.fn();
-		expect(deferUntilAgentActivationDrained("vetta-generative-ui", "act-1", onDrained)).toBe(true);
-		expect(onDrained).not.toHaveBeenCalled();
+		let drainedCount = 0;
+		expect(
+			deferUntilAgentActivationDrained("vetta-generative-ui", "act-1", () => {
+				drainedCount += 1;
+			}),
+		).toBe(true);
+		expect(drainedCount).toBe(0);
 
 		emitRelease?.({ kind: "tool", pluginId: "vetta-generative-ui", handlerId: "h1", activationId: "act-1" });
-		expect(onDrained).not.toHaveBeenCalled();
+		expect(drainedCount).toBe(0);
 
 		emitRelease?.({ kind: "tool", pluginId: "vetta-generative-ui", handlerId: "h2", activationId: "act-1" });
-		expect(onDrained).toHaveBeenCalledOnce();
+		expect(drainedCount).toBe(1);
+	});
+
+	it("flushes pending deferred drain callbacks immediately on host unmount", () => {
+		registerPluginAgentToolHandler({
+			pluginId: "task-board",
+			toolId: "task_list",
+			handlerId: "h1",
+			activationId: "act-unmount",
+			handler: vi.fn(),
+			api: {} as never,
+		});
+
+		let drainedCount = 0;
+		expect(
+			deferUntilAgentActivationDrained("task-board", "act-unmount", () => {
+				drainedCount += 1;
+			}),
+		).toBe(true);
+		expect(drainedCount).toBe(0);
+
+		flushDeferredAgentActivationDrains();
+		expect(drainedCount).toBe(1);
+
+		// Flushing again is idempotent.
+		flushDeferredAgentActivationDrains();
+		expect(drainedCount).toBe(1);
 	});
 });

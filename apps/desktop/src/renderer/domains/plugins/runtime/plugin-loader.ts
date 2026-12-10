@@ -97,6 +97,7 @@ export async function loadPlugin(plugin: InstalledPlugin, onChanged: () => void)
 					capabilitySessionId: capabilitySessionDiagnosticId,
 					stage: "plugin-cleanup",
 				});
+				let deferred = false;
 				try {
 					try {
 						await activationCleanup.dispose().catch((error: unknown) => {
@@ -128,20 +129,24 @@ export async function loadPlugin(plugin: InstalledPlugin, onChanged: () => void)
 						try {
 							disposeLocalContributions();
 						} finally {
-							const deferred =
+							deferred =
 								!disposeOptions?.immediate &&
 								deferUntilAgentActivationDrained(plugin.id, activationId, () => {
-									void closeCapabilitySession().catch((error: unknown) => {
-										logPluginRuntimeError(
-											"deferred capability session close failed",
-											{
-												...logFields,
-												capabilitySessionId: capabilitySessionDiagnosticId,
-												stage: "close-session",
-											},
-											error,
-										);
-									});
+									void closeCapabilitySession()
+										.then(() => {
+											logPluginRuntimeInfo("deactivation completed", { ...logFields, stage: "closed" });
+										})
+										.catch((error: unknown) => {
+											logPluginRuntimeError(
+												"deferred capability session close failed",
+												{
+													...logFields,
+													capabilitySessionId: capabilitySessionDiagnosticId,
+													stage: "close-session",
+												},
+												error,
+											);
+										});
 								});
 							if (!deferred) {
 								await closeCapabilitySession();
@@ -149,7 +154,7 @@ export async function loadPlugin(plugin: InstalledPlugin, onChanged: () => void)
 						}
 					}
 				}
-				logPluginRuntimeInfo("deactivation completed", { ...logFields, stage: "closed" });
+				logPluginRuntimeInfo("deactivation completed", { ...logFields, stage: deferred ? "draining" : "closed" });
 			},
 			activationId,
 		);

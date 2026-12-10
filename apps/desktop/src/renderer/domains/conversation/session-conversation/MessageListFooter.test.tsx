@@ -180,10 +180,19 @@ describe("MessageListFooter session recovery notice", () => {
 	});
 
 	it("invokes vetta.session.recover and clears the banner on success", async () => {
-		const recover = vi.fn().mockResolvedValue({ sessionId: "runtime-1", recoveryRequired: false });
-		const getFullHistory = vi.fn().mockResolvedValue([]);
+		const recoveredIds: string[] = [];
+		const reloadedHistoryIds: string[] = [];
 		(window as unknown as { vetta: unknown }).vetta = {
-			session: { recover, getFullHistory },
+			session: {
+				recover: async (id: string) => {
+					recoveredIds.push(id);
+					return { sessionId: id, recoveryRequired: false };
+				},
+				getFullHistory: async (id: string) => {
+					reloadedHistoryIds.push(id);
+					return [];
+				},
+			},
 		};
 
 		render(
@@ -195,9 +204,44 @@ describe("MessageListFooter session recovery notice", () => {
 		expect(screen.getByText("需恢复会话")).toBeTruthy();
 		fireEvent.click(screen.getByText("恢复会话"));
 
-		await waitFor(() => expect(recover).toHaveBeenCalledWith("runtime-1"));
 		await waitFor(() => expect(screen.queryByText("需恢复会话")).toBeNull());
-		expect(getFullHistory).toHaveBeenCalledWith("runtime-1");
+		expect(recoveredIds).toEqual(["runtime-1"]);
+		expect(reloadedHistoryIds).toEqual(["runtime-1"]);
 		expect(store.get(sessionRecoveryRequiredBySessionAtom)).toEqual({});
+	});
+
+	it("ignores stale recovery rejection after switching to another session", async () => {
+		let rejectRecover!: (error: Error) => void;
+		const recover = vi.fn(
+			() =>
+				new Promise<never>((_resolve, reject) => {
+					rejectRecover = reject;
+				}),
+		);
+		(window as unknown as { vetta: unknown }).vetta = {
+			session: { recover, getFullHistory: vi.fn() },
+		};
+		store.set(sessionRecoveryRequiredBySessionAtom, { "runtime-1": true, "runtime-2": true });
+
+		const { rerender } = render(
+			<Provider store={store}>
+				<MessageListFooter isCompacting={false} waiting={false} />
+			</Provider>,
+		);
+
+		fireEvent.click(screen.getByText("恢复会话"));
+		store.set(activeSessionAtom, session("runtime-2"));
+		rerender(
+			<Provider store={store}>
+				<MessageListFooter isCompacting={false} waiting={false} />
+			</Provider>,
+		);
+
+		rejectRecover(new Error("disk busy"));
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(screen.getByText("需恢复会话")).toBeTruthy();
+		expect(screen.queryByText("恢复失败：disk busy")).toBeNull();
 	});
 });

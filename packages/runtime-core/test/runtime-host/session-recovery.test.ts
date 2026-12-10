@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
 	RuntimeHost,
 	type RuntimeHostSessionAssembly,
@@ -90,7 +90,10 @@ function createTestAssembly(options: {
 
 describe("RuntimeHost session recovery", () => {
 	it("exposes recoveryRequired on state, surfaces turn_persistence on prompt, and recovers in place", async () => {
-		const onRecover = vi.fn(async () => {});
+		let recoverCalls = 0;
+		const onRecover = async () => {
+			recoverCalls += 1;
+		};
 		let failWithOriginalFailure = true;
 		const testSession = createTestAssembly({
 			sessionId: "session-recover-1",
@@ -136,7 +139,7 @@ describe("RuntimeHost session recovery", () => {
 		).toBe(true);
 
 		const recoveredState = await host.recoverSession(sessionId);
-		expect(onRecover).toHaveBeenCalledOnce();
+		expect(recoverCalls).toBe(1);
 		expect(recoveredState.recoveryRequired).toBe(false);
 		expect(await host.prompt(sessionId, { text: "after-recovery" })).toEqual({ status: "completed" });
 

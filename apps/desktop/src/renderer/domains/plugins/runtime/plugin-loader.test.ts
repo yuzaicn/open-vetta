@@ -171,14 +171,18 @@ describe("loadPlugin activation lifecycle", () => {
 	});
 
 	it("closes the capability session immediately when disposed with immediate: true", async () => {
-		mocks.deferUntilDrained.mockReturnValue(true);
+		let drainRegistered = false;
+		mocks.deferUntilDrained.mockImplementation(() => {
+			drainRegistered = true;
+			return true;
+		});
 
 		const loaded = await loadPlugin(plugin, () => mocks.events.push("local:changed"));
 		mocks.events.length = 0;
 
 		await loaded.dispose({ immediate: true });
 
-		expect(mocks.deferUntilDrained).not.toHaveBeenCalled();
+		expect(drainRegistered).toBe(false);
 		expect(mocks.events.slice(-2)).toEqual(["renderer:close:session-1", "host:close:session-1"]);
 	});
 });

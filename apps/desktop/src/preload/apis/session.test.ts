@@ -101,4 +101,20 @@ describe("createSessionApi trace propagation", () => {
 			limit: 20,
 		});
 	});
+
+	it("forwards explicit session recovery through vetta:session:recover", async () => {
+		const calls: unknown[][] = [];
+		const ipc = {
+			invoke: async (...args: unknown[]) => {
+				calls.push(args);
+				return { sessionId: "session-1", recoveryRequired: false };
+			},
+		} as unknown as IpcRenderer;
+		const session = createSessionApi(ipc).session;
+
+		const state = await session.recover("session-1");
+
+		expect(state).toEqual({ sessionId: "session-1", recoveryRequired: false });
+		expect(calls).toEqual([["vetta:session:recover", "session-1"]]);
+	});
 });

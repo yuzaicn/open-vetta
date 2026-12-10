@@ -40,7 +40,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { PluginGlobalSlotContribution } from "@vetta-org/plugin-sdk";
 import { markPluginHostLoading, markPluginHostReady } from "../runtime/plugin-events";
 import { disposePlugins } from "../runtime/plugin-disposal";
-import { installPluginHostBridge } from "../runtime/plugin-host-bridge";
+import { flushDeferredAgentActivationDrains, installPluginHostBridge } from "../runtime/plugin-host-bridge";
 import { installPluginHostShim } from "../runtime/plugin-host-shim";
 import { PluginI18nBoundary } from "../runtime/plugin-i18n";
 import { loadPlugin, type LoadedPlugin } from "../runtime/plugin-loader";
@@ -193,6 +193,7 @@ export function PluginGlobalSlotHost(): JSX.Element | null {
 			loadedPluginsRef.current = [];
 			pluginHostLifecycle = pluginHostLifecycle
 				.then(async () => {
+					flushDeferredAgentActivationDrains();
 					await disposePlugins(activePlugins, "host-unmounted");
 				})
 				.catch((error: unknown) => {
