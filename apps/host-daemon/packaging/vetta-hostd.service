@@ -1,0 +1,47 @@
+[Unit]
+Description=Vetta host daemon (managed agent host)
+Documentation=https://github.com/yuzaicn/open-vetta
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vetta-hostd
+Group=vetta-hostd
+ExecStart=/opt/vetta/current/bin/vetta-hostd
+Restart=always
+RestartSec=2s
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+# 看门狗：进程卡住 30 秒不喂即重启，避免「活着但不干活」
+WatchdogSec=30s
+
+# 凭据：由 install.sh 经 systemd-creds 封装主机主密钥，systemd 解密后放在 $CREDENTIALS_DIRECTORY/host-master，
+# vetta-hostd 用该主密钥对动态下发的子 Key 做 AES-256-GCM 落盘信封加密，不落明文、不进 env。
+LoadCredentialEncrypted=host-master:/var/lib/vetta-hostd/systemd/host-master.cred
+Environment=VETTA_HOSTD_STATE_DIR=/var/lib/vetta-hostd
+Environment=VETTA_HOSTD_UDS=/run/vetta-hostd/runtime.sock
+Environment=VETTA_HOSTD_PORT=18790
+
+RuntimeDirectory=vetta-hostd
+RuntimeDirectoryMode=0700
+StateDirectory=vetta-hostd
+StateDirectoryMode=0700
+
+# 加固：密钥与其它进程环境不可被工具进程窥探
+NoNewPrivileges=yes
+ProtectProc=invisible
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=no
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

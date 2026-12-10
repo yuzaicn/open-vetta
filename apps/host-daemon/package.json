@@ -1,0 +1,35 @@
+{
+	"name": "@vetta/host-daemon",
+	"version": "0.0.1",
+	"description": "vetta-hostd: single-writer Vetta agent host daemon for user-owned Linux machines.",
+	"type": "module",
+	"private": true,
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"bin": {
+		"vetta-hostd": "dist/main.js"
+	},
+	"files": ["dist"],
+	"scripts": {
+		"clean": "rm -rf dist",
+		"build": "tsgo -p tsconfig.build.json",
+		"start": "node dist/main.js",
+		"test": "bun ../../scripts/quality/run-vitest.mjs --run"
+	},
+	"dependencies": {
+		"@vetta/host-protocol": "workspace:*",
+		"@vetta/coding-agent": "workspace:*",
+		"croner": "^8.1.2"
+	},
+	"devDependencies": {
+		"@vetta/host-client": "workspace:*",
+		"@types/node": "^22.10.5",
+		"typescript": "^5.9.2"
+	}
+}
