@@ -371,6 +371,24 @@ export interface ModelImageInputNotice {
 }
 export const modelImageInputNoticeBySessionAtom = atom<Record<string, ModelImageInputNotice>>({});
 
+/** 因上轮终态落盘失败进入 recovery_required 的会话集合；按 runtimeId 索引。 */
+export const sessionRecoveryRequiredBySessionAtom = atom<Record<string, boolean>>({});
+
+export const setSessionRecoveryRequiredAtom = atom(
+	null,
+	(get, set, update: { runtimeId: string; required: boolean }) => {
+		const previous = get(sessionRecoveryRequiredBySessionAtom);
+		if (update.required) {
+			if (previous[update.runtimeId]) return;
+			set(sessionRecoveryRequiredBySessionAtom, { ...previous, [update.runtimeId]: true });
+			return;
+		}
+		if (!(update.runtimeId in previous)) return;
+		const { [update.runtimeId]: _cleared, ...rest } = previous;
+		set(sessionRecoveryRequiredBySessionAtom, rest);
+	},
+);
+
 /** 当前 session 是否正在懒重载 MCP 配置（用户发 prompt 后 ~1-3s）。
  * 仅由 Coding Agent MCP 扩展观察驱动；UI 用一条非阻塞的小提示告知用户。 */
 export const isReloadingMcpAtom = atom<boolean>(false);

@@ -15,7 +15,7 @@ import type { ConversationDocument } from "../conversation/document.js";
 import type { ConversationMessageRecord } from "../conversation/message-contract.js";
 import { isSessionError, runtimeError } from "../errors.js";
 import type { RuntimeToolDefinition, SessionContextRecord } from "../kernel/contracts.js";
-import { isTurnPersistenceError } from "../kernel/errors.js";
+import { isTurnPersistenceError, KERNEL_ERROR_CODES } from "../kernel/errors.js";
 import type { SessionExtensionEndpointToken } from "../session-extensions/contracts.js";
 import type { RuntimeHostSessionDirectory } from "./runtime-host-session-directory.js";
 import type { RuntimeHostSessionEventRelay } from "./runtime-host-session-event-relay.js";
@@ -109,23 +109,7 @@ export class RuntimeHostSessionOperations {
 			});
 			return outcome ?? { status: "completed" };
 		} catch (error) {
-			const message = isSessionError(error) ? error.message : error instanceof Error ? error.message : String(error);
-			const failure = isTurnPersistenceError(error) ? error.failure : undefined;
-			if (failure && isTurnPersistenceError(error)) {
-				return {
-					status: "failed",
-					turnId: error.turnId,
-					error: { ...failure, retryable: false },
-				};
-			}
-			this.options.events.broadcastSyntheticEvent(sessionKey, {
-				...baseSessionEvent(handle.lifecycle.sessionId, "agent"),
-				type: "error",
-				...(isTurnPersistenceError(error) && error.turnId ? { turnId: error.turnId } : {}),
-				error:
-					failure ?? (isSessionError(error) ? error : runtimeError("INTERNAL_ERROR", message, false, "runtime")),
-			});
-			throw error;
+			return this.handlePromptError(sessionKey, handle, error);
 		} finally {
 			this.options.synchronizeSessionIdentity(sessionKey, handle);
 		}
@@ -165,23 +149,7 @@ export class RuntimeHostSessionOperations {
 			const outcome = await handle.turnControl.promptWhenAvailable(prompt, signal);
 			return outcome ?? { status: "completed" };
 		} catch (error) {
-			const message = isSessionError(error) ? error.message : error instanceof Error ? error.message : String(error);
-			const failure = isTurnPersistenceError(error) ? error.failure : undefined;
-			if (failure && isTurnPersistenceError(error)) {
-				return {
-					status: "failed",
-					turnId: error.turnId,
-					error: { ...failure, retryable: false },
-				};
-			}
-			this.options.events.broadcastSyntheticEvent(sessionKey, {
-				...baseSessionEvent(handle.lifecycle.sessionId, "agent"),
-				type: "error",
-				...(isTurnPersistenceError(error) && error.turnId ? { turnId: error.turnId } : {}),
-				error:
-					failure ?? (isSessionError(error) ? error : runtimeError("INTERNAL_ERROR", message, false, "runtime")),
-			});
-			throw error;
+			return this.handlePromptError(sessionKey, handle, error);
 		} finally {
 			this.options.synchronizeSessionIdentity(sessionKey, handle);
 		}
@@ -209,6 +177,51 @@ export class RuntimeHostSessionOperations {
 
 	abort(sessionId: string): Promise<void> {
 		return this.requireSession(sessionId).turnControl.abort();
+	}
+
+	async recoverSession(sessionId: string): Promise<SessionStateSnapshot> {
+		const handle = this.requireSession(sessionId);
+		if (handle.turnControl.recover) {
+			await handle.turnControl.recover();
+		} else if (handle.stateReader.readState().recoveryRequired) {
+			throw new Error("Session recovery is not supported by the active backend");
+		}
+		return this.getState(sessionId);
+	}
+
+	private handlePromptError(
+		sessionKey: string,
+		handle: RuntimeHostSessionRecord,
+		error: unknown,
+	): RuntimeTurnPromptOutcome {
+		const message = isSessionError(error) ? error.message : error instanceof Error ? error.message : String(error);
+		const failure = isTurnPersistenceError(error) ? error.failure : undefined;
+		if (failure && isTurnPersistenceError(error)) {
+			return {
+				status: "failed",
+				turnId: error.turnId,
+				recoveryRequired: true,
+				error: { ...failure, retryable: false },
+			};
+		}
+		this.options.events.broadcastSyntheticEvent(sessionKey, {
+			...baseSessionEvent(handle.lifecycle.sessionId, "agent"),
+			type: "error",
+			...(isTurnPersistenceError(error) && error.turnId ? { turnId: error.turnId } : {}),
+			error:
+				failure ??
+				(isTurnPersistenceError(error)
+					? {
+							code: KERNEL_ERROR_CODES.TURN_PERSISTENCE,
+							message,
+							retryable: false,
+							origin: "runtime" as const,
+						}
+					: isSessionError(error)
+						? error
+						: runtimeError("INTERNAL_ERROR", message, false, "runtime")),
+		});
+		throw error;
 	}
 
 	getQueueState(sessionId: string): RuntimeSessionQueueStateView {
@@ -353,6 +366,7 @@ export class RuntimeHostSessionOperations {
 			thinkingLevel: state.thinkingLevel,
 			executionMode: handle.executionMode,
 			isStreaming: state.isStreaming,
+			...(state.recoveryRequired !== undefined ? { recoveryRequired: state.recoveryRequired } : {}),
 			messageCount: state.messageCount,
 			...(state.contextState ? { contextState: state.contextState } : {}),
 			contextPercent: state.contextPercent,

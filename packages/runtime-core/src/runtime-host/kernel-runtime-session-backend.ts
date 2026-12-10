@@ -137,6 +137,7 @@ const ABORT_UNWIND_TIMEOUT_MS = 2_000;
 
 export class RuntimeSession {
 	private readonly session: AgentSession;
+	private readonly repository: ConversationRepository;
 	private readonly promptAdapter: RuntimePromptAdapter;
 	private readonly eventSink: RuntimeSessionEventSink;
 	private readonly modelRuntime: RuntimeModelRuntime;
@@ -162,6 +163,7 @@ export class RuntimeSession {
 		projection: RuntimeSessionProjection,
 	) {
 		this.session = assembly.session;
+		this.repository = assembly.repository;
 		this.promptAdapter = assembly.promptAdapter;
 		this.eventSink = eventSink;
 		this.modelRuntime = assembly.modelRuntime;
@@ -326,6 +328,20 @@ export class RuntimeSession {
 		await this.session.cancel(reason, { waitMs: ABORT_UNWIND_TIMEOUT_MS });
 	}
 
+	async recover(): Promise<void> {
+		this.assertOpen();
+		if (this.historyMutation || this.contextController?.readState().isCompacting) throw sessionBusyError();
+		await this.session.recover();
+		const [conversation, document] = await Promise.all([
+			this.repository.load(this.session.id),
+			this.conversationDocumentStore.readDocument(this.session.id),
+		]);
+		this.projection.replaceConversation(conversation, document);
+		for (const participant of this.documentParticipants) {
+			await participant.onDocumentChanged(document);
+		}
+	}
+
 	subscribe(handler: (event: SessionEvent) => void): () => void {
 		this.assertOpen();
 		return this.eventSink.subscribe(handler);
@@ -367,6 +383,7 @@ export class RuntimeSession {
 			contextState: this.eventSink.readContextState(),
 			activeToolNames: [...dynamic.activeToolNames],
 			isStreaming: this.session.state === "running" || this.session.state === "cancelling",
+			recoveryRequired: this.session.state === "recovery_required",
 			messageCount: this.projection.readMessageCount(),
 			parentSessionPath: identity.parentSessionPath,
 			parentEntryId: identity.parentEntryId,
@@ -652,6 +669,7 @@ export class RuntimeSession {
 						await this.retry();
 					},
 					abort: () => this.abort(),
+					recover: () => this.recover(),
 				},
 				eventStream: {
 					subscribe: (handler) => this.subscribe(handler),

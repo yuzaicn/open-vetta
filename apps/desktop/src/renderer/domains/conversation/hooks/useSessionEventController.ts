@@ -1,4 +1,4 @@
-import { activeSessionStreamingAtom, retryProgressAtom } from "@shared/store/atoms";
+import { activeSessionStreamingAtom, retryProgressAtom, setSessionRecoveryRequiredAtom } from "@shared/store/atoms";
 import type { SessionEvent } from "@vetta/runtime-core";
 import { useSetAtom } from "jotai";
 import { type MutableRefObject, useCallback, useEffect, useRef } from "react";
@@ -48,6 +48,7 @@ function provesModelReconnected(event: SessionEvent): boolean {
 export function useSessionEventController({ activeSessionRef }: SessionEventControllerOptions): SessionEventController {
 	const setActiveSessionStreaming = useSetAtom(activeSessionStreamingAtom);
 	const setRetryProgress = useSetAtom(retryProgressAtom);
+	const setSessionRecoveryRequired = useSetAtom(setSessionRecoveryRequiredAtom);
 	const { bumpSuggestionToken, predictNextPrompts } = usePromptPrediction(activeSessionRef);
 	const pendingFeedEventsRef = useRef<{ runtimeId: string; events: SessionEvent[] } | null>(null);
 	const flushTimerRef = useRef<number | null>(null);
@@ -164,12 +165,22 @@ export function useSessionEventController({ activeSessionRef }: SessionEventCont
 					return;
 				case "error":
 					setRetryProgress(null);
+					if (event.error.code === "turn_persistence") {
+						setSessionRecoveryRequired({ runtimeId, required: true });
+					}
 					return;
 				default:
 					return;
 			}
 		},
-		[bumpSuggestionToken, predictNextPrompts, setActiveSessionStreaming, setRetryProgress, syncDurableHistory],
+		[
+			bumpSuggestionToken,
+			predictNextPrompts,
+			setActiveSessionStreaming,
+			setRetryProgress,
+			setSessionRecoveryRequired,
+			syncDurableHistory,
+		],
 	);
 
 	const createSessionEventHandler = useCallback(

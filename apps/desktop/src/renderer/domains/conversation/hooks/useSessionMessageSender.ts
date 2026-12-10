@@ -49,6 +49,7 @@ import {
 	type SendMessageOptions,
 	type SendMessageResult,
 	selectedModelAtom,
+	setSessionRecoveryRequiredAtom,
 	showToast,
 	todoItemsBySessionAtom,
 } from "@shared/store/atoms";
@@ -91,6 +92,20 @@ function getProjects() {
 	return getDefaultStore().get(projectsAtom);
 }
 
+const TURN_PERSISTENCE_MESSAGE_PATTERN = /Turn terminal state could not be persisted|session recovery is required/i;
+
+function isTurnPersistenceFailure(error: unknown, message: string): boolean {
+	if (
+		typeof error === "object" &&
+		error !== null &&
+		"code" in error &&
+		(error as { code?: unknown }).code === "turn_persistence"
+	) {
+		return true;
+	}
+	return TURN_PERSISTENCE_MESSAGE_PATTERN.test(message);
+}
+
 export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageSenderOptions): SessionMessageSender {
 	const activeSession = useAtomValue(activeSessionAtom);
 	const setAttachedImages = useSetAtom(attachedImagesAtom);
@@ -102,6 +117,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 	const setActiveSessionStreaming = useSetAtom(activeSessionStreamingAtom);
 	const setPromptSuggestions = useSetAtom(promptSuggestionsAtom);
 	const setRetryProgress = useSetAtom(retryProgressAtom);
+	const setSessionRecoveryRequired = useSetAtom(setSessionRecoveryRequiredAtom);
 	const { loadSessions, ensureLocalSession } = useProjectActions();
 
 	const selectedModelRef = useRef(selectedModel);
@@ -770,6 +786,9 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 					});
 					setActiveSessionStreaming(false);
 					setRetryProgress(null);
+					if (outcome.recoveryRequired || outcome.error?.code === "turn_persistence") {
+						setSessionRecoveryRequired({ runtimeId: session.runtimeId, required: true });
+					}
 					sendResult = { status: "failed", error: { message } };
 				} else {
 					sendResult = { status: "sent" };
@@ -794,6 +813,9 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 				// 气泡，杜绝「按了发送但屏幕完全没反应」的死寂体验。
 				const message = err instanceof Error ? err.message : String(err);
 				console.error("[useSessionManager.sendMessage] prompt rejected:", err);
+				if (isTurnPersistenceFailure(err, message)) {
+					setSessionRecoveryRequired({ runtimeId: session.runtimeId, required: true });
+				}
 				// The feed shows a failure reported by both this rejection and its error event once.
 				dispatchConversationFeed({
 					type: "error.appended",
@@ -828,6 +850,7 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 			setPromptSuggestions,
 			setActiveSessionStreaming,
 			setRetryProgress,
+			setSessionRecoveryRequired,
 			bumpSuggestionToken,
 		],
 	);
@@ -839,15 +862,21 @@ export function useSessionMessageSender({ bumpSuggestionToken }: SessionMessageS
 
 	// 立即发送某条排队消息。Kernel 原子执行 take → cancel → start；Renderer
 	// 只等待带 Turn/message 身份的事实事件，不在本地猜测消费或中断时机。
-	const sendQueuedNow = useCallback(async (runtimeId: string, id: string) => {
-		try {
-			await window.vetta.session.sendQueuedMessageNow(runtimeId, id);
-		} catch (err) {
-			const message = err instanceof Error ? err.message : String(err);
-			console.error("[useSessionManager.sendQueuedNow] failed:", err);
-			dispatchConversationFeed({ type: "error.appended", runtimeId, message, timestamp: Date.now() });
-		}
-	}, []);
+	const sendQueuedNow = useCallback(
+		async (runtimeId: string, id: string) => {
+			try {
+				await window.vetta.session.sendQueuedMessageNow(runtimeId, id);
+			} catch (err) {
+				const message = err instanceof Error ? err.message : String(err);
+				console.error("[useSessionManager.sendQueuedNow] failed:", err);
+				if (isTurnPersistenceFailure(err, message)) {
+					setSessionRecoveryRequired({ runtimeId, required: true });
+				}
+				dispatchConversationFeed({ type: "error.appended", runtimeId, message, timestamp: Date.now() });
+			}
+		},
+		[setSessionRecoveryRequired],
+	);
 
 	return { sendMessage, abortMessage, sendQueuedNow };
 }

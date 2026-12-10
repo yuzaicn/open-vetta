@@ -171,10 +171,14 @@ export class RuntimeHostSessionLifecycle {
 		if (sessionPath) {
 			const existing = this.findBySessionPath(sessionPath);
 			if (existing) {
-				if (config.executionMode !== undefined && config.executionMode !== existing.handle.executionMode) {
-					await this.options.operations.setExecutionMode(existing.sessionId, config.executionMode);
+				if (existing.handle.stateReader.readState().recoveryRequired) {
+					await this.disposeSession(existing.sessionId);
+				} else {
+					if (config.executionMode !== undefined && config.executionMode !== existing.handle.executionMode) {
+						await this.options.operations.setExecutionMode(existing.sessionId, config.executionMode);
+					}
+					return { sessionId: existing.sessionId };
 				}
-				return { sessionId: existing.sessionId };
 			}
 		}
 

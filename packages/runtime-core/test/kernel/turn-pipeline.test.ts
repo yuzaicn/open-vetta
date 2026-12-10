@@ -1004,6 +1004,16 @@ describe("greenfield runtime kernel", () => {
 		await expect(harness.session.send({ message: userMessage("must not start") })).rejects.toMatchObject({
 			code: KERNEL_ERROR_CODES.TURN_PERSISTENCE,
 		});
+
+		harness.repository.failTerminalAppend = false;
+		await harness.session.recover();
+		expect(harness.session.state).toBe("idle");
+
+		const recoveredConversation = await harness.repository.load(harness.session.id);
+		expect(recoveredConversation.events.at(-1)).toMatchObject({
+			type: "turn.failed",
+			error: { code: KERNEL_ERROR_CODES.TURN_INTERRUPTED },
+		});
 	});
 
 	it("serializes runtime context after tool results and exposes it to the next external turn", async () => {

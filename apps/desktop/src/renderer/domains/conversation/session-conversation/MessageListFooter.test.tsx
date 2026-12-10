@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Provider, createStore } from "jotai";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type * as ThemeChat from "@vetta-org/theme-ui/chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,10 @@ vi.mock("react-i18next", () => ({
 		t: (key: string, values?: Record<string, unknown>) => {
 			if (key === "messageList.retryIndicator") return `正在重新连接（${values?.attempt}/${values?.maxAttempts}）`;
 			if (key === "messageList.modelImageInputUnsupported") return `${values?.model} 实际不支持图片输入`;
+			if (key === "messageList.sessionRecoveryRequired") return "需恢复会话";
+			if (key === "messageList.recoverSession") return "恢复会话";
+			if (key === "messageList.sessionRecovering") return "正在恢复…";
+			if (key === "messageList.sessionRecoveryFailed") return `恢复失败：${values?.error}`;
 			if (key === "messageList.dismissNotice") return "关闭提示";
 			if (key === "messageList.retryReason") return `上次请求失败：${values?.reason}`;
 			if (key === "messageList.errorBlock.kinds.server.title") return "服务暂时出了点问题";
@@ -33,19 +37,32 @@ vi.mock("@vetta-org/theme-ui/chat", async (importOriginal) => ({
 			</div>
 		),
 		Notice: ({
+			actionDisabled,
+			actionLabel,
 			dismissLabel,
 			label,
+			onAction,
 			onDismiss,
 		}: {
-			dismissLabel: string;
+			actionDisabled?: boolean;
+			actionLabel?: string;
+			dismissLabel?: string;
 			label: string;
-			onDismiss: () => void;
+			onAction?: () => void;
+			onDismiss?: () => void;
 		}) => (
 			<div>
 				<span>{label}</span>
-				<button type="button" onClick={onDismiss}>
-					{dismissLabel}
-				</button>
+				{actionLabel && onAction ? (
+					<button type="button" disabled={actionDisabled} onClick={onAction}>
+						{actionLabel}
+					</button>
+				) : null}
+				{dismissLabel && onDismiss ? (
+					<button type="button" onClick={onDismiss}>
+						{dismissLabel}
+					</button>
+				) : null}
 			</div>
 		),
 		Waiting: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -60,6 +77,7 @@ import {
 	type ActiveSession,
 	modelImageInputNoticeBySessionAtom,
 	retryProgressAtom,
+	sessionRecoveryRequiredBySessionAtom,
 } from "@shared/store/atoms";
 import { MessageListFooter } from "./MessageListFooter";
 
@@ -148,5 +166,38 @@ describe("MessageListFooter model image input notice", () => {
 		renderFooter();
 
 		expect(screen.queryByText("small-vl 实际不支持图片输入")).toBeNull();
+	});
+});
+
+describe("MessageListFooter session recovery notice", () => {
+	const store = createStore();
+	const session = (runtimeId: string) => ({ runtimeId }) as ActiveSession;
+
+	beforeEach(() => {
+		store.set(modelImageInputNoticeBySessionAtom, {});
+		store.set(sessionRecoveryRequiredBySessionAtom, { "runtime-1": true });
+		store.set(activeSessionAtom, session("runtime-1"));
+	});
+
+	it("invokes vetta.session.recover and clears the banner on success", async () => {
+		const recover = vi.fn().mockResolvedValue({ sessionId: "runtime-1", recoveryRequired: false });
+		const getFullHistory = vi.fn().mockResolvedValue([]);
+		(window as unknown as { vetta: unknown }).vetta = {
+			session: { recover, getFullHistory },
+		};
+
+		render(
+			<Provider store={store}>
+				<MessageListFooter isCompacting={false} waiting={false} />
+			</Provider>,
+		);
+
+		expect(screen.getByText("需恢复会话")).toBeTruthy();
+		fireEvent.click(screen.getByText("恢复会话"));
+
+		await waitFor(() => expect(recover).toHaveBeenCalledWith("runtime-1"));
+		await waitFor(() => expect(screen.queryByText("需恢复会话")).toBeNull());
+		expect(getFullHistory).toHaveBeenCalledWith("runtime-1");
+		expect(store.get(sessionRecoveryRequiredBySessionAtom)).toEqual({});
 	});
 });

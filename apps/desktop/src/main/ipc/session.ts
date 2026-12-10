@@ -163,6 +163,7 @@ const CHANNELS = {
 	PROMPT: "vetta:session:prompt",
 	CONTINUE: "vetta:session:continue",
 	ABORT: "vetta:session:abort",
+	RECOVER: "vetta:session:recover",
 	QUEUE_STATE: "vetta:session:queue-state",
 	QUEUE_CONTEXT_COMPACTION: "vetta:session:queue-context-compaction",
 	QUEUE_REMOVE: "vetta:session:queue-remove",
@@ -1038,6 +1039,29 @@ export function registerSessionIpc(webContents: WebContents): () => void {
 		await Promise.allSettled([runtime.abort(sessionId), stopSessionBackgroundWork(runtime, sessionId)]);
 	});
 
+	const readDesktopSessionState = (sessionId: string) => {
+		const state = runtime.getState(sessionId);
+		const productState = runtime.invokeSessionExtensionSync(
+			sessionId,
+			CODING_AGENT_SESSION_PROFILE_STATE_READ,
+			undefined,
+		);
+		return {
+			...state,
+			// 没有模型时恢复的旧会话挂的是占位模型:不交给界面,免得模型选择器把它当成一个可选的模型显示。
+			model: isUnavailableModel(state.model) ? undefined : state.model,
+			scenario: productState.scenario,
+			...(productState.agentMode !== undefined ? { agentMode: productState.agentMode } : {}),
+		};
+	};
+
+	ipcMain.handle(CHANNELS.RECOVER, async (_event, sessionId: unknown) => {
+		assertNonEmptyString(sessionId, "sessionId");
+		interactiveResidency.touch(sessionId);
+		await runtime.recoverSession(sessionId);
+		return readDesktopSessionState(sessionId);
+	});
+
 	// 输入队列管理（ADR-0060）：薄桥接，能力全部在 RuntimeHost。
 	ipcMain.handle(CHANNELS.QUEUE_STATE, async (_event, sessionId: unknown) => {
 		assertNonEmptyString(sessionId, "sessionId");
@@ -1174,19 +1198,7 @@ export function registerSessionIpc(webContents: WebContents): () => void {
 
 	ipcMain.handle(CHANNELS.GET_STATE, async (_event, sessionId: unknown) => {
 		assertNonEmptyString(sessionId, "sessionId");
-		const state = runtime.getState(sessionId);
-		const productState = runtime.invokeSessionExtensionSync(
-			sessionId,
-			CODING_AGENT_SESSION_PROFILE_STATE_READ,
-			undefined,
-		);
-		return {
-			...state,
-			// 没有模型时恢复的旧会话挂的是占位模型:不交给界面,免得模型选择器把它当成一个可选的模型显示。
-			model: isUnavailableModel(state.model) ? undefined : state.model,
-			scenario: productState.scenario,
-			...(productState.agentMode !== undefined ? { agentMode: productState.agentMode } : {}),
-		};
+		return readDesktopSessionState(sessionId);
 	});
 
 	ipcMain.handle(CHANNELS.GET_MESSAGES, async (_event, sessionId: unknown) => {

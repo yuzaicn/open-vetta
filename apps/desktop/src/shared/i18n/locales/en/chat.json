@@ -825,6 +825,10 @@
 		"retryIndicator": "Reconnecting ({{attempt}}/{{maxAttempts}})",
 		"retryReason": "Last request failed: {{reason}}",
 		"modelImageInputUnsupported": "{{model}} does not actually accept image input, so Vetta switched to text recognition and kept going. Turn off \"Vision\" for this model in Model settings.",
+		"sessionRecoveryRequired": "The previous turn could not persist its final state. Recover this session before sending again.",
+		"recoverSession": "Recover session",
+		"sessionRecovering": "Recovering…",
+		"sessionRecoveryFailed": "Failed to recover session: {{error}}",
 		"dismissNotice": "Dismiss",
 		"streamingPhrases": [
 			"Vetta is replying…",
