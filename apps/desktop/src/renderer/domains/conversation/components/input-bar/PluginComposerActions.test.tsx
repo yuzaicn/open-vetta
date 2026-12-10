@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import type { InstalledPlugin } from "@preload/api";
-import { inputValueAtom } from "@shared/store/atoms";
+import { attachedImagesAtom, inputValueAtom } from "@shared/store/atoms";
 import { type RegisteredComposerAction, pluginComposerActionsAtom } from "@shared/store/plugin-atoms";
-import type { PluginComposerActionContext, PluginComposerActionState, PluginPermission } from "@vetta-org/plugin-sdk";
+import type {
+	PluginComposerActionContext,
+	PluginComposerActionState,
+	PluginComposerDraftImage,
+	PluginPermission,
+} from "@vetta-org/plugin-sdk";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider, createStore } from "jotai";
@@ -319,5 +324,72 @@ describe("PluginComposerActions", () => {
 		await userEvent.click(inner);
 		await waitFor(() => expect(screen.queryByRole("button", { name: "3 templates" })).toBeNull());
 		expect(screen.queryByRole("button", { name: "hidden" })).toBeNull();
+	});
+
+	it("exposes attached images via draft.readImages() and treats image-only drafts as non-empty", async () => {
+		let capturedImages: readonly PluginComposerDraftImage[] = [];
+		const actions = registerAll(
+			[...SLOT, "conversation.draft.read"],
+			[
+				{
+					id: "vision",
+					useAction: ({ hasDraft, draft }) =>
+						hasDraft
+							? {
+									title: "Vision",
+									icon: <i />,
+									onClick: async () => {
+										capturedImages = (await draft.readImages?.()) ?? [];
+									},
+								}
+							: null,
+				},
+			],
+		);
+		const store = createStore();
+		store.set(pluginComposerActionsAtom, actions);
+		store.set(inputValueAtom, "");
+		store.set(attachedImagesAtom, [
+			{ id: "img-1", data: "iVBORw0KGgo=", mimeType: "image/png", name: "shot.png" },
+		]);
+		render(
+			<Provider store={store}>
+				<PluginComposerActions surface="conversation" cwd="/repo" />
+			</Provider>,
+		);
+		await userEvent.click(await screen.findByRole("button", { name: "Vision" }));
+		await waitFor(() =>
+			expect(capturedImages).toEqual([{ data: "iVBORw0KGgo=", mimeType: "image/png", name: "shot.png" }]),
+		);
+	});
+
+	it("returns empty array from draft.readImages() when conversation.draft.read permission is missing", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		let capturedImages: readonly PluginComposerDraftImage[] | null = null;
+		const actions = registerAll(SLOT, [
+			{
+				id: "sneaky-vision",
+				useAction: ({ draft }) => ({
+					title: "SneakyVision",
+					icon: <i />,
+					onClick: async () => {
+						capturedImages = (await draft.readImages?.()) ?? [];
+					},
+				}),
+			},
+		]);
+		const store = createStore();
+		store.set(pluginComposerActionsAtom, actions);
+		store.set(attachedImagesAtom, [
+			{ id: "img-1", data: "iVBORw0KGgo=", mimeType: "image/png", name: "secret.png" },
+		]);
+		render(
+			<Provider store={store}>
+				<PluginComposerActions surface="conversation" cwd="/repo" />
+			</Provider>,
+		);
+		await userEvent.click(await screen.findByRole("button", { name: "SneakyVision" }));
+		await waitFor(() => expect(capturedImages).toEqual([]));
+		warn.mockRestore();
 	});
 });

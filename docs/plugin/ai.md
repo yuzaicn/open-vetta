@@ -75,7 +75,14 @@ console.log(result.text, result.usage.totalTokens);
 
 `modelKey` 可省略，此时宿主使用用户明确设置且当前可用的默认模型；没有可用默认模型时调用会失败。`reasoning` 只会传给声明支持推理的模型，`maxTokens` 不会超过该模型自身的输出上限。
 
-`complete` 是单轮契约（`systemPrompt + prompt`），不接受工具或图片。多轮对话使用下方的 `chat`；插件提供 API Key 仍然不被接受——凭据永远由宿主注入。
+`complete` 是单轮契约（`systemPrompt + prompt`，可选 `images`），不接受工具。多轮对话使用下方的 `chat`；插件提供 API Key 仍然不被接受——凭据永远由宿主注入。
+
+### 传入图片（Plugin API `^2.18.0`）
+
+`complete()`、`stream()` 与 `chat()` 的 `user` 消息均支持可选字段 `images`（`Array<{ data: string; mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" }>`，`data` 为不含 `data:...;base64,` 前缀的纯 base64，单次最多 10 张）。
+
+- 宿主会检查目标模型的 `input` 能力是否包含 `"image"`；若所选模型不支持视觉，调用会直接失败并抛出 `CAPABILITY_INVALID_INPUT`（不会静默丢弃图片或做 OCR 降级），插件应提示用户切换支持视觉的模型。
+- 不接受本地路径：图片字节由调用方（如经 `draft.readImages()`）提供，避免 `ai.complete` 越权读盘。
 
 ## 流式完成
 
@@ -132,7 +139,7 @@ const result = await ctx.ai.chat({
 });
 ```
 
-- `messages` 为全量转写，元素是 `user` / `assistant` / `toolResult` 三种角色；`assistant` 消息可携带其历史 `toolCalls`，`toolResult` 通过 `toolCallId` 与之对应。
+- `messages` 为全量转写，元素是 `user` / `assistant` / `toolResult` 三种角色；`user` 消息可附带可选 `images`（Plugin API `^2.18.0`）；`assistant` 消息可携带其历史 `toolCalls`，`toolResult` 通过 `toolCallId` 与之对应。
 - `tools` 是**插件内部工具**：只对本次请求可见，模型触发时宿主不执行任何东西，只把 `toolCalls` 原样返回（`stopReason: "toolUse"`）。插件自行执行，把结果作为 `toolResult` 消息追加进 `messages` 后再次调用 `chat`，形成插件内部 loop。这类工具**不会**注册进宿主 Agent，不影响正常会话。
 - `temperature` / `maxTokens` / `reasoning` 语义与 `complete` 一致。
 

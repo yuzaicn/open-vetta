@@ -4,6 +4,9 @@ All notable changes to `@vetta-org/plugin-sdk` are documented in this file.
 
 ## [Unreleased]
 
+- `ctx.ai.complete` / `stream` 的请求体与 `ctx.ai.chat` 的 `user` 消息新增可选 `images` 字段（`PluginAiImageInput[]`），需要 Plugin API `^2.18.0`。此前插件只能做纯文本推理，无法让模型理解截图或附图；对不支持视觉的模型宿主显式报 `CAPABILITY_INVALID_INPUT`，不静默丢图。
+- `PluginComposerDraftApi` 新增可选 `readImages(): Promise<readonly PluginComposerDraftImage[]>`，需要 Plugin API `^2.18.0` 与既有权限 `conversation.draft.read`。输入框动作（如优化提示词）因此能安全读取用户已粘贴或附加的图片字节，而无需额外文件权限；旧宿主上该方法不存在，调用前判空即可。
+
 ## [0.3.23] — 2026-12-09
 
 - 0.3.22 的类型声明构建不完整：manifest 结构里的 `defaultVisibility` 与 `surfaces` 退化成了 `any`，插件清单这两项失去类型检查；运行时代码不受影响。0.3.22 已标记为废弃，0.3.23 内容与它预期一致。

@@ -1,13 +1,89 @@
-import type { ConversationMessage, PluginAiApi, PluginAiCompleteRequest } from "@vetta-org/plugin-sdk";
+import type {
+	ConversationMessage,
+	PluginAiApi,
+	PluginAiCompleteRequest,
+	PluginAiImageInput,
+	PluginComposerDraftImage,
+} from "@vetta-org/plugin-sdk";
 
 const SYSTEM_PROMPT = [
 	"You rewrite a user's draft message to an AI coding assistant so the assistant can act on it well.",
 	"Keep the user's intent, facts, names, file paths, code and any @-references exactly as given; do not invent requirements.",
 	"Make it clear and specific: state the goal, the relevant context and the expected result. Use structure only when it helps.",
+	"When attached images are provided, inspect them carefully and incorporate concrete visual details (error messages, UI issues, code, diagrams or design details) that clarify the user's request. Do not invent details not visible in the images, and do not output local file paths for attached images—they stay attached automatically.",
+	"When attached images are provided without draft text, infer the user's likely goal from the images and write a clear, actionable prompt for an AI coding assistant.",
 	"When a <conversation> excerpt is given, use it only to understand what the draft refers to and to stay consistent with it; you may name a referenced thing briefly, but do not copy or summarize the conversation.",
-	"Write in the same language as the draft.",
+	"Write in the same language as the draft (or match the language visible in the images or conversation when there is no draft text).",
 	"Reply with the rewritten message only: no preface, no explanation, no surrounding quotes or code fence.",
 ].join("\n");
+
+const BARE_TOKEN_SAFE = /^[^\s"]+$/;
+
+function escapeRegex(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function quoteTokenPath(path: string): string {
+	const normalized = path.replace(/\\/g, "/");
+	return BARE_TOKEN_SAFE.test(normalized) ? normalized : `"${normalized.replace(/"/g, "")}"`;
+}
+
+/**
+ * 从草稿里剥离「已知附带图片」对应的行内 `@/path` token，返回干净文本与需保留的原 token 列表。
+ * 模型看不到无意义的本机绝对路径，写回时再把缺失的图片 token 原样补回，确保附图不丢。
+ */
+export function extractInlineImageTokens(
+	draft: string,
+	images: readonly PluginComposerDraftImage[],
+): { readonly text: string; readonly preservedTokens: readonly string[] } {
+	if (images.length === 0 || draft === "") {
+		return { text: draft, preservedTokens: [] };
+	}
+	const preservedTokens: string[] = [];
+	const seen = new Set<string>();
+	let cleaned = draft;
+
+	for (const image of images) {
+		if (!image.path) continue;
+		const normalized = image.path.replace(/\\/g, "/");
+		const candidates = new Set<string>([`@${quoteTokenPath(normalized)}`, `@"${normalized.replace(/"/g, "")}"`]);
+		if (image.path !== normalized) {
+			candidates.add(`@${quoteTokenPath(image.path)}`);
+			candidates.add(`@"${image.path.replace(/"/g, "")}"`);
+		}
+		for (const token of candidates) {
+			const pattern = new RegExp(`(^|\\s)${escapeRegex(token)}(?=$|\\s|[,;:!?，。；：！？）】」』]|\\.(?=\\s|$))`, "g");
+			if (!pattern.test(cleaned)) continue;
+			if (!seen.has(token)) {
+				seen.add(token);
+				preservedTokens.push(token);
+			}
+			cleaned = cleaned.replace(pattern, "$1");
+		}
+	}
+
+	const text = cleaned
+		.replace(/[ \t]{2,}/g, " ")
+		.replace(/^[ \t]+|[ \t]+$/gm, "")
+		.trim();
+	return { text, preservedTokens };
+}
+
+/** 写回输入框前补回原草稿里存在、但改写结果未包含的行内图片 token。 */
+export function restoreInlineImageTokens(optimized: string, preservedTokens: readonly string[]): string {
+	if (preservedTokens.length === 0) return optimized;
+	const missing = preservedTokens.filter((token) => !optimized.includes(token));
+	if (missing.length === 0) return optimized;
+	const trimmed = optimized.trim();
+	return trimmed ? `${missing.join(" ")} ${trimmed}` : missing.join(" ");
+}
+
+/** 判断是否为宿主返回的「当前模型不支持图像输入」错误。 */
+export function isVisionUnsupportedError(error: unknown): boolean {
+	if (!error) return false;
+	const message = error instanceof Error ? error.message : String(error);
+	return /does not support image input|model_does_not_support_images/i.test(message);
+}
 
 /**
  * 参考对话时最多带几条消息、多少字。上下文每次优化都要随请求付费，结果数为 N 时付 N 次，
@@ -55,12 +131,17 @@ export function buildOptimizeRequest(
 	instruction: string,
 	modelKey: string | null,
 	conversation: string | null = null,
+	images: readonly PluginAiImageInput[] = [],
 ): PluginAiCompleteRequest {
 	const guidance = instruction.trim();
+	const draftSection =
+		draft.trim() === "" && images.length > 0
+			? `<draft>\n(No text typed. ${images.length} attached image${images.length > 1 ? "s are" : " is"} provided; write a clear, actionable prompt based on the image content.)\n</draft>`
+			: `<draft>\n${draft}\n</draft>`;
 	const prompt = [
 		conversation ? `<conversation>\n${conversation}\n</conversation>` : null,
 		guidance ? `Additional requirements for the rewrite:\n${guidance}` : null,
-		`<draft>\n${draft}\n</draft>`,
+		draftSection,
 	]
 		.filter((part) => part !== null)
 		.join("\n\n");
@@ -68,6 +149,9 @@ export function buildOptimizeRequest(
 		...(modelKey ? { modelKey } : {}),
 		systemPrompt: SYSTEM_PROMPT,
 		prompt,
+		...(images.length > 0
+			? { images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })) }
+			: {}),
 	};
 }
 
@@ -84,6 +168,7 @@ export function cleanOptimizedText(text: string): string {
 export interface OptimizeRun {
 	readonly ai: PluginAiApi;
 	readonly draft: string;
+	readonly images?: readonly PluginAiImageInput[];
 	readonly instruction: string;
 	/** 对话摘录；不参考对话时为 null。 */
 	readonly conversation: string | null;
@@ -101,7 +186,7 @@ export type CandidateOutcome = { readonly ok: true; readonly text: string } | { 
  * 被取消时整体以 AbortError 拒绝。
  */
 export async function runOptimize(run: OptimizeRun): Promise<CandidateOutcome[]> {
-	const request = buildOptimizeRequest(run.draft, run.instruction, run.modelKey, run.conversation);
+	const request = buildOptimizeRequest(run.draft, run.instruction, run.modelKey, run.conversation, run.images);
 	const outcomes = await Promise.all(
 		Array.from({ length: run.count }, async (_, index): Promise<CandidateOutcome> => {
 			try {

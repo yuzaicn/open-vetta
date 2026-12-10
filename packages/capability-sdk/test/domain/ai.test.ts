@@ -139,4 +139,58 @@ describe("ai domain capabilities", () => {
 			expect.objectContaining({ code: CAPABILITY_ERROR_CODES.INVALID_OUTPUT }),
 		);
 	});
+
+	it("accepts valid multimodal images on complete and chat user messages and rejects invalid inputs", () => {
+		const validImage = { data: "iVBORw0KGgo=", mimeType: "image/png" as const };
+		expect(
+			DOMAIN_AI_CAPABILITIES.COMPLETE.parseInput({
+				prompt: "describe this screenshot",
+				images: [{ ...validImage, ignored: true }],
+			}),
+		).toEqual({
+			prompt: "describe this screenshot",
+			images: [validImage],
+		});
+
+		expect(
+			DOMAIN_AI_CAPABILITIES.CHAT.parseInput({
+				messages: [{ role: "user", content: "what is in this image?", images: [{ ...validImage, ignored: true }] }],
+			}),
+		).toEqual({
+			messages: [{ role: "user", content: "what is in this image?", images: [validImage] }],
+		});
+
+		expect(() =>
+			DOMAIN_AI_CAPABILITIES.COMPLETE.parseInput({
+				prompt: "x",
+				images: [],
+			}),
+		).toThrowError(expect.objectContaining({ code: CAPABILITY_ERROR_CODES.INVALID_INPUT }));
+
+		expect(() =>
+			DOMAIN_AI_CAPABILITIES.COMPLETE.parseInput({
+				prompt: "x",
+				images: [{ data: "iVBORw0KGgo=", mimeType: "image/svg+xml" }],
+			}),
+		).toThrowError(expect.objectContaining({ code: CAPABILITY_ERROR_CODES.INVALID_INPUT }));
+
+		expect(() =>
+			DOMAIN_AI_CAPABILITIES.COMPLETE.parseInput({
+				prompt: "x",
+				images: [{ data: "data:image/png;base64,iVBORw0KGgo=", mimeType: "image/png" }],
+			}),
+		).toThrowError(expect.objectContaining({ code: CAPABILITY_ERROR_CODES.INVALID_INPUT }));
+
+		expect(() =>
+			DOMAIN_AI_CAPABILITIES.CHAT.parseInput({
+				messages: [
+					{
+						role: "user",
+						content: "too many",
+						images: Array.from({ length: 11 }, () => validImage),
+					},
+				],
+			}),
+		).toThrowError(expect.objectContaining({ code: CAPABILITY_ERROR_CODES.INVALID_INPUT }));
+	});
 });

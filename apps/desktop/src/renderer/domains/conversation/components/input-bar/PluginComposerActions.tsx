@@ -1,7 +1,11 @@
 import { type JSX, memo, useCallback, useMemo } from "react";
 import { atom, useAtomValue, useStore } from "jotai";
 import { useTranslation } from "react-i18next";
-import type { PluginComposerActionContext, PluginComposerActionSurface } from "@vetta-org/plugin-sdk";
+import type {
+	PluginComposerActionContext,
+	PluginComposerActionSurface,
+	PluginComposerDraftImage,
+} from "@vetta-org/plugin-sdk";
 import { ComposerActionRowView } from "@vetta-org/theme-ui/chat/ComposerActionRowView";
 import {
 	PluginActionProbeHost,
@@ -9,10 +13,22 @@ import {
 	type PublishedPluginActions,
 } from "@domains/plugins/actions/PluginActionProbes";
 import { parseInputSegments } from "@shared/lib/input-tokens";
-import { inputValueAtom } from "@shared/store/atoms";
+import { pathBasename } from "@shared/lib/utils";
+import { appshotAttachmentAtom, attachedImagesAtom, browserCapturesAtom, inputValueAtom } from "@shared/store/atoms";
 import { type RegisteredComposerAction, pluginComposerActionsAtom } from "@shared/store/plugin-atoms";
+import { type ComposerDraftImageSource, loadComposerDraftImages } from "./composer-draft-images";
 import { focusInputEditor, replaceInputSegments } from "./editor/inputEditorHandle";
-import { inputBlankAtom } from "./editor/tokens/projectionAtoms";
+import { inputBlankAtom, inputImagePathsAtom } from "./editor/tokens/projectionAtoms";
+
+const defaultDraftHasImagesAtom = atom(
+	(get) =>
+		get(inputImagePathsAtom).length > 0 ||
+		get(attachedImagesAtom).length > 0 ||
+		Boolean(get(appshotAttachmentAtom)?.imagePath) ||
+		get(browserCapturesAtom).length > 0,
+);
+
+const emptyDraftImages = async (): Promise<readonly PluginComposerDraftImage[]> => [];
 
 /** 交给探针的宿主上下文：草稿读写在这里统一实现，按插件权限再收窄成 SDK 的 `draft`。 */
 interface ComposerHostContext {
@@ -20,6 +36,7 @@ interface ComposerHostContext {
 	readonly cwd: string | null;
 	readonly hasDraft: boolean;
 	readonly readDraft: () => string;
+	readonly readDraftImages: () => Promise<readonly PluginComposerDraftImage[]>;
 	readonly replaceDraft: (text: string) => void;
 }
 
@@ -53,8 +70,19 @@ function wrapUseAction(action: RegisteredComposerAction): (context: ComposerHost
 			draft: {
 				read: () => {
 					if (canReadDraft) return host.readDraft();
-					warnOnce(`${pluginId}:read`, `Plugin ${pluginId} read the draft without "conversation.draft.read"; got "".`);
+					warnOnce(
+						`read:${pluginId}`,
+						`[plugin:${pluginId}] draft.read() requires permission "conversation.draft.read"`,
+					);
 					return "";
+				},
+				readImages: async () => {
+					if (canReadDraft) return host.readDraftImages();
+					warnOnce(
+						`read:${pluginId}`,
+						`[plugin:${pluginId}] draft.readImages() requires permission "conversation.draft.read"`,
+					);
+					return [];
 				},
 				replace: (text) => {
 					if (typeof text !== "string") return;
@@ -79,6 +107,7 @@ function wrapUseAction(action: RegisteredComposerAction): (context: ComposerHost
 export interface ComposerDraftSource {
 	readonly hasDraft: boolean;
 	readonly read: () => string;
+	readonly readImages?: () => Promise<readonly PluginComposerDraftImage[]>;
 	readonly replace: (text: string) => void;
 }
 
@@ -107,18 +136,49 @@ export const PluginComposerActions = memo(function PluginComposerActions({
 	);
 	// 只在空与非空之间切换时变化：插件的 hook 不会每敲一个字重跑一次。
 	const inputBlank = useAtomValue(inputBlankAtom);
+	const defaultHasImages = useAtomValue(defaultDraftHasImagesAtom);
 	const store = useStore();
 	const readInput = useCallback(() => store.get(inputValueAtom), [store]);
+	const readInputImages = useCallback(async (): Promise<readonly PluginComposerDraftImage[]> => {
+		const sources: ComposerDraftImageSource[] = [];
+		for (const segment of parseInputSegments(store.get(inputValueAtom)).segments) {
+			if (segment.kind === "image") {
+				sources.push({ kind: "path", path: segment.path, name: pathBasename(segment.path) });
+			}
+		}
+		for (const image of store.get(attachedImagesAtom)) {
+			sources.push({ kind: "inline", data: image.data, mimeType: image.mimeType, name: image.name });
+		}
+		const appshot = store.get(appshotAttachmentAtom);
+		if (appshot?.imagePath) {
+			sources.push({
+				kind: "path",
+				path: appshot.imagePath,
+				name: appshot.windowTitle || appshot.appName || pathBasename(appshot.imagePath),
+			});
+		}
+		for (const capture of store.get(browserCapturesAtom)) {
+			if (capture.imagePath) {
+				sources.push({
+					kind: "path",
+					path: capture.imagePath,
+					name: capture.title || capture.url || pathBasename(capture.imagePath),
+				});
+			}
+		}
+		return loadComposerDraftImages(sources);
+	}, [store]);
 	const replaceInput = useCallback((text: string) => {
 		replaceInputSegments(parseInputSegments(text).segments);
 		focusInputEditor();
 	}, []);
-	const hasDraft = draft ? draft.hasDraft : !inputBlank;
+	const hasDraft = draft ? draft.hasDraft : !inputBlank || defaultHasImages;
 	const readDraft = draft?.read ?? readInput;
+	const readDraftImages = draft ? (draft.readImages ?? emptyDraftImages) : readInputImages;
 	const replaceDraft = draft?.replace ?? replaceInput;
 	const context = useMemo<ComposerHostContext>(
-		() => ({ surface, cwd, hasDraft, readDraft, replaceDraft }),
-		[surface, cwd, hasDraft, readDraft, replaceDraft],
+		() => ({ surface, cwd, hasDraft, readDraft, readDraftImages, replaceDraft }),
+		[surface, cwd, hasDraft, readDraft, readDraftImages, replaceDraft],
 	);
 	if (probed.length === 0) return null;
 	return (

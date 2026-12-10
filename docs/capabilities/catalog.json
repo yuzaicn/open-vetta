@@ -3107,6 +3107,47 @@
             "maxLength": 200000,
             "type": "string"
           },
+          "images": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "data",
+                "mimeType"
+              ],
+              "properties": {
+                "data": {
+                  "minLength": 1,
+                  "maxLength": 14000000,
+                  "pattern": "^[A-Za-z0-9+/=]+$",
+                  "type": "string"
+                },
+                "mimeType": {
+                  "anyOf": [
+                    {
+                      "const": "image/png",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/jpeg",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/webp",
+                      "type": "string"
+                    },
+                    {
+                      "const": "image/gif",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "temperature": {
             "minimum": 0,
             "maximum": 2,
@@ -3216,6 +3257,47 @@
                       "minLength": 1,
                       "maxLength": 200000,
                       "type": "string"
+                    },
+                    "images": {
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "data",
+                          "mimeType"
+                        ],
+                        "properties": {
+                          "data": {
+                            "minLength": 1,
+                            "maxLength": 14000000,
+                            "pattern": "^[A-Za-z0-9+/=]+$",
+                            "type": "string"
+                          },
+                          "mimeType": {
+                            "anyOf": [
+                              {
+                                "const": "image/png",
+                                "type": "string"
+                              },
+                              {
+                                "const": "image/jpeg",
+                                "type": "string"
+                              },
+                              {
+                                "const": "image/webp",
+                                "type": "string"
+                              },
+                              {
+                                "const": "image/gif",
+                                "type": "string"
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   }
                 },

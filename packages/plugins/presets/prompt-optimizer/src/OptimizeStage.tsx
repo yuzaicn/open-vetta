@@ -162,6 +162,17 @@ function Caption({ state }: { readonly state: StagedState }): JSX.Element {
 					{choosing ? t("stage.chooseHint") : generating ? t("stage.generating") : t("stage.pickHint")}
 				</DialogDescription>
 				<p className="mt-6 text-[12px] text-muted-foreground/70">{t("stage.original")}</p>
+				{state.draft ? (
+					<p className="mt-1.5 line-clamp-6 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-foreground/80">
+						{state.draft}
+					</p>
+				) : null}
+				{state.imageCount > 0 ? (
+					<p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+						<span className="icon-[solar--gallery-linear] h-3.5 w-3.5 shrink-0" aria-hidden />
+						<span>{t("stage.attachedImages", { count: state.imageCount })}</span>
+					</p>
+				) : null}
 				<p className="mt-1.5 line-clamp-6 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-foreground/80">
 					{state.draft}
 				</p>

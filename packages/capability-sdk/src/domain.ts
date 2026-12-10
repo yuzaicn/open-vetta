@@ -20,6 +20,8 @@ export {
 	type AiCompleteEvent,
 	type AiCompleteInput,
 	type AiCompleteResult,
+	type AiImageInput,
+	type AiImageMimeType,
 	type AiModel,
 	type AiModelListResult,
 	type AiUsage,

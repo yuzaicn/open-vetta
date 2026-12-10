@@ -916,8 +916,9 @@ ctx.ui.registerComposerAction({
 | --- | --- |
 | `surface` | `"conversation"` 或 `"new-session"` |
 | `cwd` | 当前工作目录，没有项目时为 `null` |
-| `hasDraft` | 输入框有没有内容。只在空与非空之间切换时变化，hook 不会每敲一个字重跑一次 |
+| `hasDraft` | 输入框有没有内容（含文本或附图）。只在空与非空之间切换时变化，hook 不会每敲一个字重跑一次 |
 | `draft.read()` | 此刻的草稿全文，在点击回调里调用；引用的文件、技能以文本形式出现 |
+| `draft.readImages?.()` | 读取此刻输入框里附加的全部图片（Plugin API `^2.18.0`，需 `conversation.draft.read`），返回宿主已规范化好的 `{ data, mimeType, name?, path? }[]`。旧宿主上为 `undefined`，调用前请判空 |
 | `draft.replace(text)` | 整体替换草稿并把焦点还给输入框；用户按撤销能回到替换前 |
 
 `busy: true` 时宿主把图标换成转圈并拦下点击。等模型、等网络这类事情要设它，否则用户会以为没点上而连点。

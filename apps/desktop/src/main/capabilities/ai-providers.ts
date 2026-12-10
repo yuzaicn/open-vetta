@@ -3,11 +3,13 @@ import {
 	type AssistantMessage,
 	completeSimple,
 	getAIErrorDetails,
+	type ImageContent,
 	isAIError,
 	type Message,
 	type Model,
 	type SimpleStreamOptions,
 	streamSimple,
+	type TextContent,
 	type Tool,
 	type ToolCall,
 	type Usage,
@@ -18,6 +20,7 @@ import {
 	type AiChatMessage,
 	type AiCompleteEvent,
 	type AiCompleteInput,
+	type AiImageInput,
 	CAPABILITY_ERROR_CODES,
 	CapabilityError,
 	type Disposable,
@@ -27,6 +30,43 @@ import { getOrCreateSharedModelRuntime } from "../agent-runtime/host-services.js
 import { getDesktopModelSettingsService } from "../models/model-settings-host.js";
 
 const DOMAIN_AI_PROVIDER_OWNER = "vetta.domain.ai";
+/** 单次调用全部图片 base64 累计字符上限（约 20 MB 原始字节），防止多轮多图耗尽内存。 */
+const AI_IMAGE_MAX_TOTAL_BASE64_LENGTH = 28_000_000;
+
+function assertImagePayloadWithinLimit(images: readonly AiImageInput[]): void {
+	let total = 0;
+	for (const image of images) {
+		total += image.data.length;
+		if (total > AI_IMAGE_MAX_TOTAL_BASE64_LENGTH) {
+			throw new CapabilityError(
+				CAPABILITY_ERROR_CODES.INVALID_INPUT,
+				"Total image payload exceeds the maximum allowed size",
+			);
+		}
+	}
+}
+
+function assertVisionSupport(model: Model<Api>, modelKey: string): void {
+	if (!model.input.includes("image")) {
+		throw new CapabilityError(
+			CAPABILITY_ERROR_CODES.INVALID_INPUT,
+			`AI model does not support image input: ${modelKey}`,
+			undefined,
+			{ reason: "model_does_not_support_images", modelKey },
+		);
+	}
+}
+
+function toUserContent(
+	text: string,
+	images: readonly AiImageInput[] | undefined,
+): string | (TextContent | ImageContent)[] {
+	if (!images || images.length === 0) return text;
+	return [
+		{ type: "text", text },
+		...images.map((image): ImageContent => ({ type: "image", data: image.data, mimeType: image.mimeType })),
+	];
+}
 
 function assertNotAborted(signal: AbortSignal): void {
 	if (signal.aborted) {
@@ -59,7 +99,7 @@ function toProviderMessages(messages: readonly AiChatMessage[], model: Model<Api
 	const timestamp = Date.now();
 	return messages.map((message): Message => {
 		if (message.role === "user") {
-			return { role: "user", content: message.content, timestamp };
+			return { role: "user", content: toUserContent(message.content, message.images), timestamp };
 		}
 		if (message.role === "assistant") {
 			const toolCalls: ToolCall[] = (message.toolCalls ?? []).map((call) => ({
@@ -229,11 +269,17 @@ export function registerDesktopAiProviders(registry: CapabilityRegistry): Dispos
 			execute: async (input, context) => {
 				assertNotAborted(context.signal);
 				const { modelKey, model, apiKey } = await resolveRequestedModel(input.modelKey);
+				if (input.images && input.images.length > 0) {
+					assertImagePayloadWithinLimit(input.images);
+					assertVisionSupport(model, modelKey);
+				}
 				const response = await runCompletion(
 					model,
 					{
 						...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
-						messages: [{ role: "user", content: input.prompt, timestamp: Date.now() }],
+						messages: [
+							{ role: "user", content: toUserContent(input.prompt, input.images), timestamp: Date.now() },
+						],
 					},
 					toSimpleStreamOptions(input, model, apiKey, context.signal),
 					context.emit,
@@ -252,6 +298,13 @@ export function registerDesktopAiProviders(registry: CapabilityRegistry): Dispos
 			execute: async (input, context) => {
 				assertNotAborted(context.signal);
 				const { modelKey, model, apiKey } = await resolveRequestedModel(input.modelKey);
+				const chatImages = input.messages.flatMap((message) =>
+					message.role === "user" ? (message.images ?? []) : [],
+				);
+				if (chatImages.length > 0) {
+					assertImagePayloadWithinLimit(chatImages);
+					assertVisionSupport(model, modelKey);
+				}
 				const tools: Tool[] | undefined = input.tools?.map((tool) => ({
 					name: tool.name,
 					description: tool.description,

@@ -15,10 +15,20 @@ export interface PluginAiModelListResult {
 	models: PluginAiModel[];
 }
 
+export type PluginAiImageMimeType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+
+/** Image bytes passed inline to vision-capable models. `data` is raw base64 without a data-URI prefix. */
+export interface PluginAiImageInput {
+	data: string;
+	mimeType: PluginAiImageMimeType;
+}
+
 export interface PluginAiCompleteRequest {
 	modelKey?: string;
 	systemPrompt?: string;
 	prompt: string;
+	/** Optional images attached to this prompt (requires Plugin API `^2.18.0` and a vision-capable model). */
+	images?: PluginAiImageInput[];
 	temperature?: number;
 	maxTokens?: number;
 	reasoning?: string;
@@ -39,6 +49,8 @@ export interface PluginAiToolCall {
 export interface PluginAiChatUserMessage {
 	role: "user";
 	content: string;
+	/** Optional images attached to this user turn (requires Plugin API `^2.18.0` and a vision-capable model). */
+	images?: PluginAiImageInput[];
 }
 
 export interface PluginAiChatAssistantMessage {

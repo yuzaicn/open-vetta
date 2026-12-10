@@ -1,12 +1,27 @@
 import type { ReactNode } from "react";
+import type { PluginAiImageMimeType } from "./ai.js";
 import type { PluginHeaderActionState } from "./ui.js";
 
 /** 输入栏动作可以出现的页面，与 {@link PluginHeaderActionSurface} 同义。 */
 export type PluginComposerActionSurface = "conversation" | "new-session";
 
 /**
+ * 输入框当前附加的一张图片。宿主已读取并规范化为可直接传给 `ctx.ai` 的纯 base64 字节。
+ * 需要 Plugin API `^2.18.0` 与 `conversation.draft.read`。
+ */
+export interface PluginComposerDraftImage {
+	/** 纯 base64 字符串（不含 `data:...;base64,` 前缀）。 */
+	data: string;
+	mimeType: PluginAiImageMimeType;
+	/** 展示用名称（文件名等），可选。 */
+	name?: string;
+	/** 原始本地路径（如行内图片 token 或附件路径），可选。 */
+	path?: string;
+}
+
+/**
  * 输入栏动作读写草稿的入口。草稿是用户还没发出去的话，所以读和写各有一道权限；
- * 未授予时读到空串、写入被忽略并在控制台警告。
+ * 未授予时读到空串/空列表、写入被忽略并在控制台警告。
  */
 export interface PluginComposerDraftApi {
 	/**
@@ -14,6 +29,12 @@ export interface PluginComposerDraftApi {
 	 * 在点击回调里调用：宿主不把逐键变化推给插件。
 	 */
 	read(): string;
+	/**
+	 * 读取此刻输入框里附加的全部图片（行内粘贴图、截屏、浏览器截图及团队图片附件），
+	 * 由宿主读取并规范化为 base64。需要 Plugin API `^2.18.0` 与 `conversation.draft.read`；
+	 * 旧宿主上该方法不存在，插件调用前可按可选方法判断。
+	 */
+	readImages?(): Promise<readonly PluginComposerDraftImage[]>;
 	/**
 	 * 用 `text` 整体替换草稿，并把焦点还给输入框。需要 `conversation.draft.write`。
 	 * 走编辑器的正常更新，用户按撤销能回到替换之前。

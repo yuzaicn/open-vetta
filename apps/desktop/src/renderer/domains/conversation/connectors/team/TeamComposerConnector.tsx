@@ -25,6 +25,7 @@ import {
 	replaceInputSegments,
 } from "../../components/input-bar/editor/inputEditorHandle";
 import { type ComposerDraftSource, PluginComposerActions } from "../../components/input-bar/PluginComposerActions";
+import { type ComposerDraftImageSource, loadComposerDraftImages } from "../../components/input-bar/composer-draft-images";
 import type { ChatConversationItem } from "@shared/store/atoms";
 import {
 	useContextRingModel,
@@ -154,13 +155,27 @@ export function TeamComposerConnector({
 	const isEmpty = model.draft.trim().length === 0 && model.attachments.length === 0;
 	const editorSegments = useMemo(() => projectTeamDraftSegments(model), [model]);
 	// 输入框插件按钮读写的是团队自己的草稿；点击时才读，用 ref 取最新值，不让按钮随打字重渲。
-	const latestDraft = useRef({ draft: model.draft, members: model.members });
-	latestDraft.current = { draft: model.draft, members: model.members };
-	const hasDraft = model.draft.trim().length > 0;
+	const latestDraft = useRef({ draft: model.draft, members: model.members, attachments: model.attachments });
+	latestDraft.current = { draft: model.draft, members: model.members, attachments: model.attachments };
+	const hasDraft = model.draft.trim().length > 0 || model.attachments.some((item) => item.kind === "image");
 	const composerDraft = useMemo<ComposerDraftSource>(
 		() => ({
 			hasDraft,
 			read: () => latestDraft.current.draft,
+			readImages: () => {
+				const sources: ComposerDraftImageSource[] = [];
+				for (const segment of parseInputSegments(latestDraft.current.draft).segments) {
+					if (segment.kind === "image") {
+						sources.push({ kind: "path", path: segment.path, name: pathBasename(segment.path) });
+					}
+				}
+				for (const item of latestDraft.current.attachments) {
+					if (item.kind === "image") {
+						sources.push({ kind: "path", path: item.path, name: item.name });
+					}
+				}
+				return loadComposerDraftImages(sources);
+			},
 			replace: (text) => {
 				replaceInputSegments(teamDraftSegmentsFromText(text, latestDraft.current.members));
 				focusInputEditor();

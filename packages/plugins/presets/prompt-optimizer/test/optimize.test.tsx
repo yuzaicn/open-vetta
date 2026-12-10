@@ -6,11 +6,18 @@ import type {
 	PluginAiCompleteRequest,
 	PluginAiStreamOptions,
 	PluginComposerDraftApi,
+	PluginComposerDraftImage,
 } from "@vetta-org/plugin-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cancelOptimize, confirmPreset, getFlowState, startOptimize } from "../src/flow";
 import { OptimizeStage } from "../src/OptimizeStage";
-import { buildOptimizeRequest, cleanOptimizedText, conversationExcerpt } from "../src/optimize";
+import {
+	buildOptimizeRequest,
+	cleanOptimizedText,
+	conversationExcerpt,
+	extractInlineImageTokens,
+	restoreInlineImageTokens,
+} from "../src/optimize";
 import { setRuntime } from "../src/runtime";
 import { useOptimizeAction } from "../src/useOptimizeAction";
 import { type OptimizerSettings, defaultSettings, parseSettings } from "../src/settings";
@@ -60,6 +67,7 @@ function setup(settings: Partial<OptimizerSettings>): void {
 				if (model.hold) await new Promise<void>((resolve) => model.gates.push(resolve));
 				if (options?.signal?.aborted) throw new DOMException("aborted", "AbortError");
 				if (answer === "!fail") throw new Error("provider down");
+				if (answer === "!no-vision") throw new Error("AI model does not support image input: openai/text-only");
 				options?.onTextDelta?.({ delta: answer.slice(0, 3), text: answer.slice(0, 3) });
 				return { modelKey: "m", text: answer, stopReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } };
 			},
@@ -81,10 +89,15 @@ function setup(settings: Partial<OptimizerSettings>): void {
 }
 
 /** 输入框：读到的是此刻的内容，替换后内容就变了。 */
-function composer(initial: string): PluginComposerDraftApi & { text: string } {
+function composer(
+	initial: string,
+	images: readonly PluginComposerDraftImage[] = [],
+): PluginComposerDraftApi & { text: string; images: readonly PluginComposerDraftImage[] } {
 	const box = {
 		text: initial,
+		images,
 		read: () => box.text,
+		readImages: async () => box.images,
 		replace: (next: string) => {
 			box.text = next;
 		},
@@ -309,6 +322,64 @@ describe("options optimization on the stage", () => {
 		await startOptimize(composer("draft"));
 		expect(getFlowState().phase).toBe("idle");
 		expect(notices).toEqual([expect.objectContaining({ message: "notice.noPresets" })]);
+	});
+
+	it("passes attached images to the model, strips inline image path tokens from the prompt, and restores them on replace", async () => {
+		setup({ mode: "direct", resultCount: 1 });
+		model.answers = ["Fix the misaligned submit button in the header"];
+		const box = composer("@/tmp/ui-bug.png 修一下这里对齐", [
+			{ data: "iVBORw0KGgo=", mimeType: "image/png", name: "ui-bug.png", path: "/tmp/ui-bug.png" },
+		]);
+
+		await startOptimize(box);
+		await waitFor(() => expect(box.text).toBe("@/tmp/ui-bug.png Fix the misaligned submit button in the header"));
+		expect(model.requests).toHaveLength(1);
+		expect(model.requests[0].prompt).not.toContain("/tmp/ui-bug.png");
+		expect(model.requests[0].prompt).toContain("修一下这里对齐");
+		expect(model.requests[0].images).toEqual([{ data: "iVBORw0KGgo=", mimeType: "image/png" }]);
+	});
+
+	it("supports optimizing an image-only draft with no text typed and shows image count on stage", async () => {
+		setup({ mode: "direct", resultCount: 2 });
+		model.answers = ["Investigate the TypeError shown in the attached screenshot", "Fix the runtime crash in screenshot"];
+		const box = composer("", [{ data: "iVBORw0KGgo=", mimeType: "image/png", name: "error.png" }]);
+		render(<OptimizeStage />);
+
+		await act(async () => {
+			await startOptimize(box);
+		});
+		expect(await screen.findByText(/stage\.attachedImages/)).toBeTruthy();
+		expect(model.requests[0].images).toEqual([{ data: "iVBORw0KGgo=", mimeType: "image/png" }]);
+
+		await userEvent.click(screen.getByRole("button", { name: "stage.use" }));
+		expect(box.text).toBe("Investigate the TypeError shown in the attached screenshot");
+	});
+
+	it("shows a dedicated vision-unsupported notice when the selected model cannot accept images", async () => {
+		setup({ mode: "direct", resultCount: 1 });
+		model.answers = ["!no-vision"];
+		const box = composer("看看这张图", [{ data: "iVBORw0KGgo=", mimeType: "image/png" }]);
+
+		await startOptimize(box);
+		await waitFor(() =>
+			expect(notices).toEqual([expect.objectContaining({ message: "notice.visionUnsupported", variant: "error" })]),
+		);
+		expect(box.text).toBe("看看这张图");
+		expect(getFlowState().phase).toBe("idle");
+	});
+
+	it("extracts and restores quoted/bare inline image tokens without touching non-image @-references", () => {
+		const images: PluginComposerDraftImage[] = [
+			{ data: "iVBORw0KGgo=", mimeType: "image/png", path: "/tmp/my shot.png" },
+		];
+		const extracted = extractInlineImageTokens('@"/tmp/my shot.png" 参考 @/src/App.tsx 修复按钮', images);
+		expect(extracted).toEqual({
+			text: "参考 @/src/App.tsx 修复按钮",
+			preservedTokens: ['@"/tmp/my shot.png"'],
+		});
+		expect(restoreInlineImageTokens("参考 @/src/App.tsx 调整按钮间距", extracted.preservedTokens)).toBe(
+			'@"/tmp/my shot.png" 参考 @/src/App.tsx 调整按钮间距',
+		);
 	});
 });
 

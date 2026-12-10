@@ -3,7 +3,7 @@
 	"name": "%plugin.name%",
 	"version": "0.1.0",
 	"defaultLocale": "zh",
-	"pluginApiVersion": "^2.16.0",
+	"pluginApiVersion": "^2.18.0",
 	"entry": "dist/mf-manifest.json",
 	"moduleFederation": {
 		"remoteName": "prompt_optimizer",

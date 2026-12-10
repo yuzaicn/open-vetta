@@ -28,11 +28,31 @@ const aiModelListResultType = Type.Object(
 	{ additionalProperties: false },
 );
 
+const AI_IMAGE_MAX_COUNT = 10;
+/** 单张图片 base64 字符串上限（约 10 MB 原始字节）。 */
+const AI_IMAGE_MAX_BASE64_LENGTH = 14_000_000;
+
+const aiImageMimeType = Type.Union([
+	Type.Literal("image/png"),
+	Type.Literal("image/jpeg"),
+	Type.Literal("image/webp"),
+	Type.Literal("image/gif"),
+]);
+
+const aiImageInputType = Type.Object(
+	{
+		data: Type.String({ minLength: 1, maxLength: AI_IMAGE_MAX_BASE64_LENGTH, pattern: "^[A-Za-z0-9+/=]+$" }),
+		mimeType: aiImageMimeType,
+	},
+	{ additionalProperties: false },
+);
+
 const aiCompleteInputType = Type.Object(
 	{
 		modelKey: Type.Optional(Type.String({ pattern: "\\S" })),
 		systemPrompt: Type.Optional(Type.String({ maxLength: 200_000 })),
 		prompt: Type.String({ minLength: 1, maxLength: 200_000 }),
+		images: Type.Optional(Type.Array(aiImageInputType, { minItems: 1, maxItems: AI_IMAGE_MAX_COUNT })),
 		temperature: Type.Optional(Type.Number({ minimum: 0, maximum: 2 })),
 		maxTokens: Type.Optional(Type.Integer({ minimum: 1 })),
 		reasoning: Type.Optional(Type.String({ pattern: "\\S", maxLength: 64 })),
@@ -80,6 +100,7 @@ const aiChatUserMessageType = Type.Object(
 	{
 		role: Type.Literal("user"),
 		content: Type.String({ minLength: 1, maxLength: 200_000 }),
+		images: Type.Optional(Type.Array(aiImageInputType, { minItems: 1, maxItems: AI_IMAGE_MAX_COUNT })),
 	},
 	{ additionalProperties: false },
 );
@@ -140,6 +161,8 @@ const aiChatResultType = Type.Object(
 	{ additionalProperties: false },
 );
 
+export type AiImageMimeType = Static<typeof aiImageMimeType>;
+export type AiImageInput = Static<typeof aiImageInputType>;
 export type AiModel = Static<typeof aiModelType>;
 export type AiModelListResult = Static<typeof aiModelListResultType>;
 export type AiCompleteInput = Static<typeof aiCompleteInputType>;

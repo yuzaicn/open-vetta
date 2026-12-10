@@ -124,6 +124,7 @@ export type {
 	PluginComposerActionState,
 	PluginComposerActionSurface,
 	PluginComposerDraftApi,
+	PluginComposerDraftImage,
 	PluginComposerTooltipLink,
 } from "./composer-action.js";
 
@@ -196,7 +197,8 @@ export type {
 	PluginAiChatUserMessage,
 	PluginAiCompleteRequest,
 	PluginAiCompleteResult,
-	PluginAiStreamOptions,
+	PluginAiImageInput,
+	PluginAiImageMimeType,
 	PluginAiTextDeltaEvent,
 	PluginAiModel,
 	PluginAiModelListResult,
