@@ -1,0 +1,103 @@
+name: fork-macos-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish macOS ARM64 installers and latest-mac.yml to GitHub Release"
+        type: boolean
+        default: true
+
+concurrency:
+  group: fork-macos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: macos-arm64 (fork)
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Set up Go for IM gateway
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/im-gateway/go.mod
+          cache: false
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-bun-dependencies
+
+      - name: Read desktop version and validate release notes
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('apps/desktop/package.json', 'utf8')).version")
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          node scripts/release/release-notes.mjs --check
+
+      - name: Run sidebar layout regression tests
+        working-directory: apps/desktop
+        run: bun run test src/renderer/domains/project/components/sidebar/sidebar-nav-layout.test.ts src/renderer/domains/project/components/sidebar/SidebarNavMorePanel.test.tsx src/renderer/domains/project/components/sidebar/SidebarNavigationIndicator.test.tsx
+
+      - name: Clean previous release artifacts
+        shell: bash
+        run: rm -rf apps/desktop/release
+
+      - name: Build unsigned macOS ARM64 package targeting fork GitHub Releases
+        working-directory: apps/desktop
+        env:
+          VETTA_UPDATE_PROVIDER: github
+          VETTA_UPDATE_GITHUB_OWNER: ${{ github.repository_owner }}
+          VETTA_UPDATE_GITHUB_REPO: ${{ github.event.repository.name }}
+        run: bun run dist:mac:arm64
+
+      - name: Verify update metadata and embedded fork update feed
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
+          EXPECTED_OWNER: ${{ github.repository_owner }}
+          EXPECTED_REPO: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/verify-update-artifacts.mjs
+          APP_DIR="apps/desktop/release/mac-arm64/Vetta.app"
+          test -d "${APP_DIR}"
+          ACTUAL_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${APP_DIR}/Contents/Info.plist")
+          echo "Embedded CFBundleShortVersionString: ${ACTUAL_VERSION}"
+          test "${ACTUAL_VERSION}" = "${EXPECTED_VERSION}"
+          UPDATE_YML="${APP_DIR}/Contents/Resources/app-update.yml"
+          cat "${UPDATE_YML}"
+          grep -Eq "^owner:[[:space:]]*${EXPECTED_OWNER}$" "${UPDATE_YML}"
+          grep -Eq "^repo:[[:space:]]*${EXPECTED_REPO}$" "${UPDATE_YML}"
+          grep -Eq "^provider:[[:space:]]*github$" "${UPDATE_YML}"
+
+      - name: Publish macOS ARM64 installers and latest-mac.yml to GitHub Release
+        if: ${{ inputs.publish != false }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_SHA: ${{ github.sha }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/release/publish-github-installers.mjs --platform desktop --directory apps/desktop/release
+          gh release upload "v${RELEASE_VERSION}" apps/desktop/release/latest-mac.yml --clobber
+          gh release view "v${RELEASE_VERSION}" --json tagName,targetCommitish,assets
+
+      - name: Upload latest-mac.yml artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-macos-arm64-metadata-${{ steps.meta.outputs.version }}
+          path: apps/desktop/release/latest-mac.yml
+          retention-days: 14
