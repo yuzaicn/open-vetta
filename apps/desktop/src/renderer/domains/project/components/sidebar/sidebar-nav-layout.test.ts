@@ -3,7 +3,6 @@ import {
 	canPinMore,
 	EMPTY_SIDEBAR_NAV_LAYOUT,
 	EXTENSIONS_NAV_KEY,
-	MAX_PINNED_NAV_ITEMS,
 	migrateSidebarNavLayout,
 	moveNavKeyToRegion,
 	NEW_SESSION_NAV_KEY,
@@ -58,15 +57,21 @@ describe("resolveSidebarNavLayout", () => {
 		expect(resolved.pinned).toEqual([NEW_SESSION_NAV_KEY]);
 	});
 
-	it("置顶区溢出项退回收纳区最前而非丢失", () => {
-		const resolved = resolveSidebarNavLayout(
-			CATALOG,
-			{ pinned: ["/automation", "/knowledge", "/abilities", "/batch-tasks", "/settings/models"], more: [] },
-			DEFAULT_PINNED,
-		);
-		expect(resolved.pinned).toHaveLength(MAX_PINNED_NAV_ITEMS);
-		expect(resolved.pinned[0]).toBe(NEW_SESSION_NAV_KEY);
-		expect(resolved.more).toEqual(["/settings/models"]);
+	it("置顶区不限数量，超过 5 项全部保留在置顶区", () => {
+		const extendedCatalog = [...CATALOG, "/agents", "/settings/context", "workspace:kanban/board"];
+		const allUserKeys = [
+			"/automation",
+			"/knowledge",
+			"/abilities",
+			"/batch-tasks",
+			"/settings/models",
+			"/agents",
+			"/settings/context",
+			"workspace:kanban/board",
+		];
+		const resolved = resolveSidebarNavLayout(extendedCatalog, { pinned: allUserKeys, more: [] }, DEFAULT_PINNED);
+		expect(resolved.pinned).toEqual([NEW_SESSION_NAV_KEY, ...allUserKeys]);
+		expect(resolved.more).toEqual([]);
 	});
 
 	it("持久化里混入的 new-session 被忽略，不会占用用户可排布的位置", () => {
@@ -94,10 +99,20 @@ describe("pin / unpin", () => {
 		expect(next.more).toEqual(["/settings/models"]);
 	});
 
-	it("置顶区已满时 pin 无效（不挤掉已有项）", () => {
-		const full = pinNavKey(base, "/batch-tasks");
-		expect(canPinMore(full)).toBe(false);
-		expect(pinNavKey(full, "/settings/models")).toBe(full);
+	it("置顶超过 5 项后仍可继续 pin，不设数量上限", () => {
+		const five = pinNavKey(base, "/batch-tasks");
+		expect(canPinMore(five)).toBe(true);
+		const six = pinNavKey(five, "/settings/models");
+		expect(six.pinned).toEqual([
+			NEW_SESSION_NAV_KEY,
+			"/automation",
+			"/knowledge",
+			"/abilities",
+			"/batch-tasks",
+			"/settings/models",
+		]);
+		expect(six.more).toEqual([]);
+		expect(canPinMore(six)).toBe(true);
 	});
 
 	it("unpin 把置顶项收回收纳区最前", () => {
@@ -165,13 +180,32 @@ describe("moveNavKeyToRegion", () => {
 		expect(next.more[0]).toBe("/automation");
 	});
 
-	it("置顶区已满时拒绝移入", () => {
-		const full = resolveSidebarNavLayout(
+	it("置顶超过 5 项后仍允许跨区移入置顶区", () => {
+		const five = resolveSidebarNavLayout(
 			CATALOG,
 			{ pinned: ["/automation", "/knowledge", "/abilities", "/batch-tasks"], more: ["/settings/models"] },
 			[],
 		);
-		expect(moveNavKeyToRegion(full, "/settings/models", "pinned", null)).toBe(full);
+		const movedToEnd = moveNavKeyToRegion(five, "/settings/models", "pinned", null);
+		expect(movedToEnd.pinned).toEqual([
+			NEW_SESSION_NAV_KEY,
+			"/automation",
+			"/knowledge",
+			"/abilities",
+			"/batch-tasks",
+			"/settings/models",
+		]);
+		expect(movedToEnd.more).toEqual([]);
+
+		const movedToMiddle = moveNavKeyToRegion(five, "/settings/models", "pinned", "/abilities");
+		expect(movedToMiddle.pinned).toEqual([
+			NEW_SESSION_NAV_KEY,
+			"/automation",
+			"/knowledge",
+			"/settings/models",
+			"/abilities",
+			"/batch-tasks",
+		]);
 	});
 
 	it("同区移动等价于重排", () => {
@@ -270,9 +304,32 @@ describe("版本迁移", () => {
 		expect(migrateSidebarNavLayout(layout, SIDEBAR_NAV_LAYOUT_VERSION)).toEqual(layout);
 	});
 
-	it("置顶区已满时跳过，不挤掉用户已有的置顶项", () => {
-		const full = { pinned: ["/abilities", "/knowledge", "/automation", "/batch-tasks"], more: ["/agents"] };
-		expect(migrateSidebarNavLayout(full, 0)).toEqual(full);
-		expect(full.pinned.length).toBe(MAX_PINNED_NAV_ITEMS - 1);
+	it("已有较多置顶项时迁移仍补进新默认项，且不挤掉已有置顶项", () => {
+		const existing = { pinned: ["/abilities", "/knowledge", "/automation", "/batch-tasks"], more: ["/agents"] };
+		const migrated = migrateSidebarNavLayout(existing, 0);
+		expect(migrated.pinned).toEqual(["/abilities", "/knowledge", "/automation", "/batch-tasks", "/agents"]);
+		expect(migrated.more).toEqual([]);
+	});
+
+	it("全量置顶并包含锁定项时落盘往返与末位锁定稳定", () => {
+		const catalog = [...CATALOG, "/agents", "workspace:kanban/board", EXTENSIONS_NAV_KEY];
+		let layout = resolveSidebarNavLayout(catalog, EMPTY_SIDEBAR_NAV_LAYOUT, DEFAULT_PINNED);
+		for (const key of ["/batch-tasks", "/settings/models", "/agents", "workspace:kanban/board"]) {
+			layout = pinNavKey(layout, key);
+		}
+		expect(layout.pinned).toEqual([
+			NEW_SESSION_NAV_KEY,
+			"/automation",
+			"/knowledge",
+			"/abilities",
+			"/batch-tasks",
+			"/settings/models",
+			"/agents",
+			"workspace:kanban/board",
+		]);
+		expect(layout.more).toEqual([EXTENSIONS_NAV_KEY]);
+
+		const round = resolveSidebarNavLayout(catalog, parseSidebarNavLayout(toStoredSidebarNavLayout(layout)), []);
+		expect(round).toEqual(layout);
 	});
 });

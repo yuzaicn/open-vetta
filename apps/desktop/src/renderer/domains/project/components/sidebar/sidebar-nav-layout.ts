@@ -3,7 +3,7 @@
  *
  * 术语：
  * - **置顶区（pinned）**：侧边栏左上方常驻的导航项。「新会话」永远锁在第一位，
- *   其余位置由用户排布，含「新会话」在内**最多 {@link MAX_PINNED_NAV_ITEMS} 个**。
+ *   其余位置由用户自由排布，数量不限。
  * - **收纳区（more）**：「更多」弹出菜单里的次要入口，顺序同样可拖拽；
  *   「更多选项」锁在这一区的末位，不可拖动也不可置顶。
  *
@@ -23,9 +23,6 @@ export const EXTENSIONS_NAV_KEY = "/settings/extensions";
 /** 位置锁死、不参与用户排布的 key。 */
 const LOCKED_NAV_KEYS: readonly string[] = [NEW_SESSION_NAV_KEY, EXTENSIONS_NAV_KEY];
 
-/** 置顶区容量上限（含「新会话」）。 */
-export const MAX_PINNED_NAV_ITEMS = 5;
-
 export const SIDEBAR_NAV_LAYOUT_STORAGE_KEY = "vetta-sidebar-nav-layout";
 
 /**
@@ -34,7 +31,7 @@ export const SIDEBAR_NAV_LAYOUT_STORAGE_KEY = "vetta-sidebar-nav-layout";
  */
 export const SIDEBAR_NAV_LAYOUT_VERSION = 1;
 
-/** 版本 → 该版本要一次性补进置顶区的 key（已被用户置顶或置顶区已满时跳过）。 */
+/** 版本 → 该版本要一次性补进置顶区的 key（已被用户置顶时跳过）。 */
 const NAV_LAYOUT_MIGRATIONS: readonly { readonly version: number; readonly pin: readonly string[] }[] = [
 	{ version: 1, pin: ["/agents"] },
 ];
@@ -75,8 +72,7 @@ function dedupe(keys: readonly string[]): string[] {
 /**
  * 把持久化布局与当前目录对账：
  * - 目录里没有的 key 丢弃（插件卸载 / 入口下线）；
- * - 目录里新出现、布局没记过的 key 追加到**收纳区末尾**（新入口不抢占顶部位置）；
- * - 置顶区超出容量的溢出项按顺序退回收纳区最前，保证不会静默丢失入口。
+ * - 目录里新出现、布局没记过的 key 追加到**收纳区末尾**（新入口不抢占顶部位置）。
  *
  * `defaultPinned` 只在「布局里从没出现过这个 key」时才决定它落在哪一区——
  * 用户一旦把某项收纳过，重启后就不会被默认值拉回置顶。
@@ -100,32 +96,25 @@ export function resolveSidebarNavLayout(
 		placed.add(key);
 	}
 
-	// 「新会话」占一格，用户可自由排布的置顶位是 MAX - 1。
-	const capacity = Math.max(0, MAX_PINNED_NAV_ITEMS - 1);
-	const overflow = pinned.splice(capacity);
 	// 「更多选项」不进布局存储，渲染时按目录有无补在收纳区末位。
 	const tail = catalogKeys.includes(EXTENSIONS_NAV_KEY) ? [EXTENSIONS_NAV_KEY] : [];
-	return { pinned: [NEW_SESSION_NAV_KEY, ...pinned], more: [...overflow, ...more, ...tail] };
+	return { pinned: [NEW_SESSION_NAV_KEY, ...pinned], more: [...more, ...tail] };
 }
 
-/** 置顶区是否还有空位（含「新会话」计数）。 */
-export function canPinMore(resolved: ResolvedSidebarNavLayout): boolean {
-	return resolved.pinned.length < MAX_PINNED_NAV_ITEMS;
+/** 置顶区不限数量，恒返回 true（保留签名以兼容调用方与主题 SDK）。 */
+export function canPinMore(_resolved?: ResolvedSidebarNavLayout): boolean {
+	return true;
 }
 
 function withoutKey(keys: readonly string[], key: string): string[] {
 	return keys.filter((candidate) => candidate !== key);
 }
 
-/**
- * 把某项从收纳区移到置顶区末尾。已在置顶区、是「新会话」、或置顶区已满时原样返回
- * ——满了直接忽略而不是挤掉别人，避免用户在不知情时丢掉一个入口。
- */
+/** 把某项从收纳区移到置顶区末尾。已在置顶区或是锁定项时原样返回。 */
 export function pinNavKey(resolved: ResolvedSidebarNavLayout, key: string): ResolvedSidebarNavLayout {
 	if (LOCKED_NAV_KEYS.includes(key)) return resolved;
 	if (resolved.pinned.includes(key)) return resolved;
 	if (!resolved.more.includes(key)) return resolved;
-	if (!canPinMore(resolved)) return resolved;
 	return { pinned: [...resolved.pinned, key], more: withoutKey(resolved.more, key) };
 }
 
@@ -145,7 +134,7 @@ function moveWithin(keys: readonly string[], fromIndex: number, toIndex: number)
 
 /**
  * 在某一区内重排。`toKey` 为 null 表示移到该区末尾。跨区拖拽请用
- * {@link moveNavKeyToRegion}，它会顺带处理容量与「新会话」锁位。
+ * {@link moveNavKeyToRegion}，它会顺带处理「新会话」与「更多选项」锁位。
  */
 export function reorderNavKeys(
 	resolved: ResolvedSidebarNavLayout,
@@ -168,10 +157,7 @@ export function reorderNavKeys(
 	return region === "pinned" ? { ...resolved, pinned: next } : { ...resolved, more: next };
 }
 
-/**
- * 跨区移动：把 `key` 放进 `region`，落在 `beforeKey` 之前（null = 末尾）。
- * 置顶区已满时拒绝移入（返回原布局），由调用方给出提示。
- */
+/** 跨区移动：把 `key` 放进 `region`，落在 `beforeKey` 之前（null = 末尾）。 */
 export function moveNavKeyToRegion(
 	resolved: ResolvedSidebarNavLayout,
 	key: string,
@@ -185,7 +171,6 @@ export function moveNavKeyToRegion(
 	if ((region === "pinned" && inPinned) || (region === "more" && inMore)) {
 		return reorderNavKeys(resolved, region, key, beforeKey);
 	}
-	if (region === "pinned" && !canPinMore(resolved)) return resolved;
 
 	const pinned = withoutKey(resolved.pinned, key);
 	const more = withoutKey(resolved.more, key);
@@ -214,17 +199,15 @@ export function readSidebarNavLayoutVersion(raw: unknown): number {
 
 /**
  * 把 `fromVersion` 之后新增的默认置顶项补进置顶区（老用户升级时一次性生效）。
- * 只动收纳区里的目标 key，且置顶区满了就跳过——绝不把用户已有的置顶项挤下去。
+ * 只动收纳区里的目标 key，绝不把用户已有的置顶项挤下去。
  */
 export function migrateSidebarNavLayout(layout: SidebarNavLayout, fromVersion: number): SidebarNavLayout {
-	// 「新会话」不落盘却占一格，所以可用位是 MAX - 1。
-	const capacity = Math.max(0, MAX_PINNED_NAV_ITEMS - 1);
 	const pinned = [...layout.pinned];
 	let more = [...layout.more];
 	for (const migration of NAV_LAYOUT_MIGRATIONS) {
 		if (migration.version <= fromVersion) continue;
 		for (const key of migration.pin) {
-			if (pinned.includes(key) || pinned.length >= capacity) continue;
+			if (pinned.includes(key)) continue;
 			pinned.push(key);
 			more = withoutKey(more, key);
 		}

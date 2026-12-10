@@ -60,4 +60,4 @@ Accepted
 
 - `SidebarNavItem` / `SidebarModel` 是主题 SDK 的公共合同，本次新增了 `workspaceView` / `locked` / `pinned` 字段与四个 action。均为**可选新增**，`SidebarNavigation` 在未收到 `onNavMove` + `navCustomizeLabels` 时退化为改造前的纯列表行为，既有主题（如 xianxia）无需改动。
 - `official.sessions` 让 preset 插件能创建真实会话，属于高权能力。缓解：官方来源门控 + preset 权限在 manifest 中显式声明且不可撤销，审阅 preset 时需重点看这一条。
-- 置顶区上限 5 是产品取值而非技术约束，写在 `MAX_PINNED_NAV_ITEMS`；超限项**退回收纳区最前**而不是丢弃，保证任何情况下入口都不会静默消失。
+- 原先设定的置顶区上限 5（`MAX_PINNED_NAV_ITEMS`）已取消，置顶区不限数量；`SidebarModel.canPinMore` 字段保留向后兼容并恒为 `true`，锁定项（「新会话」在首位、「更多选项」在收纳区末位）约束保持不变。
