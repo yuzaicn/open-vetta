@@ -46,6 +46,7 @@ import { PluginI18nBoundary } from "../runtime/plugin-i18n";
 import { loadPlugin, type LoadedPlugin } from "../runtime/plugin-loader";
 import { logPluginRuntimeError, logPluginRuntimeWarn } from "../runtime/plugin-runtime-log";
 import { loadPluginSnapshot } from "./plugin-snapshot";
+import { publishActivityTabs } from "./plugin-activity-tab-publication";
 import { publishWorkspaceViews } from "./plugin-workspace-view-publication";
 import { PluginSlotErrorBoundary } from "./PluginSlotErrorBoundary";
 import { collectFileExplorerContributions } from "./plugin-file-explorer-publication";
@@ -259,21 +260,7 @@ export function PluginGlobalSlotHost(): JSX.Element | null {
 	// Publish activity-tab contributions (the addable pool) so ActivityPanel
 	// can render attached tabs and the "+" picker.
 	useEffect(() => {
-		const tabs: RegisteredActivityTab[] = plugins.flatMap((plugin) =>
-			plugin.activityTabs.map((tab) => ({
-				pluginId: plugin.id,
-				pluginName: plugin.name,
-				tabId: tab.id,
-				label: tab.label,
-				icon: tab.icon,
-				component: tab.component,
-				order: tab.order,
-				scope_use: tab.scope_use,
-				initiallyVisible: tab.initiallyVisible,
-				retention: tab.retention,
-				keepAliveWhenAvailable: tab.keepAliveWhenAvailable,
-			})),
-		);
+		const tabs: RegisteredActivityTab[] = publishActivityTabs(plugins);
 		if (tabs.length > 0 || !hostLoading) setActivityTabs(tabs);
 	}, [plugins, revision, hostLoading, setActivityTabs]);
 
