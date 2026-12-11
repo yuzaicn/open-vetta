@@ -34,6 +34,15 @@ const git = (...args: string[]): string =>
 const write = (path: string, content: string): void => writeFileSync(join(root, path), content);
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
 
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
+/**
+ * Backed by a real `git` binary; the fake host never spawns processes so the
+ * plugin stays inside its own API surface. Every command must stay inside the
+ * temporary repository.
+ */
 function fixtureCommand(): PluginCommandApi {
 	return {
 		appIcon: async () => null,
@@ -41,7 +50,7 @@ function fixtureCommand(): PluginCommandApi {
 			throw new Error("not used");
 		},
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped temporary repository");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped temporary repository");
 			try {
 				const stdout = execFileSync("git", args, {
 					cwd: root,

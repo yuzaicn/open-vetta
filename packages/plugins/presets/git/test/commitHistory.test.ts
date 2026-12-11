@@ -8,6 +8,10 @@ import { commitFileDiff, commitFiles } from "../src/git/log";
 import { parseNameStatus } from "../src/git/parseLog";
 import { setGitCommand } from "../src/git/runtime";
 
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
 let root: string;
 const git = (...args: string[]) =>
 	execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -33,7 +37,7 @@ beforeEach(() => {
 	latest = git("rev-parse", "HEAD");
 	setGitCommand({
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped temporary repository");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped temporary repository");
 			return { exitCode: 0, stdout: execFileSync("git", args, { cwd: root, encoding: "utf8" }), stderr: "" };
 		},
 	});

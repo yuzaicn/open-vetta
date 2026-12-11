@@ -23,6 +23,10 @@ import {
 } from "../src/git/turnReview";
 import { snapshotFileDiff } from "../src/git/turnSnapshot";
 
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
 /** A project directory under no version control git knows about (an SVN checkout, say). */
 let root: string;
 /** Stands in for the user's home: shadow repositories go to `<home>/.vetta/turn-snapshots`. */
@@ -50,7 +54,7 @@ function fixtureCommand(): PluginCommandApi {
 			throw new Error("not used");
 		},
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped the project directory");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped the project directory");
 			try {
 				const stdout = execFileSync("git", args, {
 					cwd: root,

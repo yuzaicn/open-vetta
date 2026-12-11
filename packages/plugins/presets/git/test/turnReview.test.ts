@@ -18,6 +18,10 @@ import {
 } from "../src/git/turnReview";
 import { parseNumstatZ, snapshotFileDiff } from "../src/git/turnSnapshot";
 
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
 const PREFIX = join(tmpdir(), "vetta-git-turn-");
 let root: string;
 /** Plugin storage kept in memory; it outlives `resetTurnReviews`, as the disk outlives a restart. */
@@ -36,7 +40,7 @@ function fixtureCommand(): PluginCommandApi {
 			throw new Error("not used");
 		},
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped temporary repository");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped temporary repository");
 			try {
 				const stdout = execFileSync("git", args, {
 					cwd: root,
