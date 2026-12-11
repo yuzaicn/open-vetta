@@ -13,12 +13,14 @@ import {
 	type TeamObservationPublisher,
 	type TeamSessionDocument,
 	type TeamSharedContextCheckpoint,
+	type TeamSharedContextCompactionPlan,
 	type TeamSharedHistoryQuery,
 } from "@vetta/agent-team";
 import type { RuntimeHost } from "@vetta/runtime-core";
 import type { ConversationMessageRecord } from "@vetta/runtime-core/conversation";
 import type { SessionContextRecord } from "@vetta/runtime-core/kernel";
 import { runtimeObservationFailure } from "@vetta/runtime-core/observation";
+import { getAppLogger } from "../logger.js";
 import type { TeamCollaborationStore } from "./team-collaboration-store.js";
 import { TeamOperationQueue } from "./team-operation-queue.js";
 import type { TeamSessionStateRepository } from "./team-session-state-repository.js";
@@ -30,6 +32,8 @@ const TEAM_SHARED_CONTEXT_SUMMARY_INSTRUCTIONS = `Summarize only the supplied Ag
  * 超时后本回合降级为未压缩检查点，下一回合再重试。
  */
 const DEFAULT_SHARED_CONTEXT_SUMMARY_TIMEOUT_MS = 60_000;
+
+const log = getAppLogger("agent-team-shared-context");
 
 export interface TeamSharedContextCompactionOptions {
 	readonly maxCharacters: number;
@@ -63,6 +67,7 @@ export interface TeamSharedContextSummaryProgress {
 export class TeamSharedContextService {
 	private readonly options: TeamSharedContextServiceOptions;
 	private readonly compactions = new TeamOperationQueue();
+	private readonly warmups = new Map<string, Promise<void>>();
 
 	constructor(options: TeamSharedContextServiceOptions) {
 		this.options = options;
@@ -356,88 +361,47 @@ export class TeamSharedContextService {
 			if (!plan.requiresSummary) {
 				checkpoint = rawCheckpoint;
 			} else {
-				const summaryObservation = {
-					teamId: session.teamId,
-					coordinationConversationId,
-					requestTurnId: currentRequestId,
-					projectionPolicyId: policy.id,
-					sourceEntryCount: sourceRecords.length,
-					summarizedEntryCount: sourceRecords.length - plan.tailRecords.length,
-					retainedEntryCount: plan.tailRecords.length,
-					sourceFingerprint: rawCheckpoint.sourceFingerprint,
-				};
-				this.options
-					.observations(session)
-					?.publishSharedContextSummary({ ...summaryObservation, phase: "started" });
-				this.options.onSummaryProgress?.({
-					teamSessionId: session.id,
-					requestId: currentRequestId,
-					phase: "started",
-				});
-				let summary: string | undefined;
-				try {
-					summary =
-						plan.summaryInputRecords.length === 0 && plan.previousSummary
-							? plan.previousSummary
-							: (
-									await this.summarizeWithTimeout(
-										coordinationConversationId,
-										plan.summaryInputRecords.map((record) => ({
-											type: `agent-team.shared-${record.kind}.v1`,
-											content: record.content,
-											modelVisible: true,
-											display: false,
-											timestamp: record.sourceTimestamp,
-											metadata: {
-												sourceEntryId: record.sourceEntryId,
-												sourceTurnId: record.sourceTurnId,
-												sourceAuthorId: record.sourceAuthorId,
-												projectionPolicyId: record.projectionPolicyId,
-											},
-										})),
-										plan.previousSummary,
-										signal,
-									)
-								).summary;
-				} catch (error) {
+				// 摘要是一次附带模型调用，绝不让成员回合等它：本轮先用最近可复用检查点放行，
+				// 压缩在后台预热，跑完落盘供下一个回合直接命中。
+				// shortcut: 预热期间的回合看到的是未压缩公有历史（最多超出 maxCharacters）。
+				// plan.previousSummary 存在才说明旧检查点覆盖是当前记录的真实前缀，调用方可安全复用。
+				if (previousCheckpoint && plan.previousSummary !== undefined) {
+					checkpoint = previousCheckpoint;
 					this.options.observations(session)?.publishSharedContextSummary({
-						...summaryObservation,
-						phase: "failed",
-						failure: runtimeObservationFailure(error),
+						teamId: session.teamId,
+						coordinationConversationId,
+						requestTurnId: currentRequestId,
+						phase: "reused",
+						projectionPolicyId: policy.id,
+						sourceEntryCount: sourceRecords.length,
+						summarizedEntryCount: previousCheckpoint.summarizedSourceEntryIds?.length ?? 0,
+						retainedEntryCount: previousCheckpoint.summaryRecords.length - 1,
+						checkpointId: previousCheckpoint.id,
+						sourceFingerprint: previousCheckpoint.sourceFingerprint,
 					});
-					// 摘要超时只是性能问题：降级为未压缩检查点，让成员回合继续，下个回合重试。
-					// shortcut: 降级期间成员看到的是完整公有历史，可能超出预期上下文预算。
-					if (!(error instanceof SharedContextSummaryTimeoutError)) {
-						this.options.onSummaryProgress?.({
-							teamSessionId: session.id,
-							requestId: currentRequestId,
-							phase: "settled",
-						});
-						throw error;
-					}
-					checkpoint = rawCheckpoint;
-				}
-				this.options.onSummaryProgress?.({
-					teamSessionId: session.id,
-					requestId: currentRequestId,
-					phase: "settled",
-				});
-				if (!checkpoint && summary !== undefined) {
-					checkpoint = createCompactedTeamSharedContextCheckpoint({
+					this.scheduleSummaryWarmup({
+						session,
+						policy,
 						coordinationConversationId,
 						throughConversationRevision,
-						policyVersion: policy.id,
+						requestId: currentRequestId,
 						plan,
-						summary,
+						sourceFingerprint: rawCheckpoint.sourceFingerprint,
 					});
-					this.options.observations(session)?.publishSharedContextSummary({
-						...summaryObservation,
-						phase: "completed",
-						checkpointId: checkpoint.id,
-						summary,
-					});
+				} else {
+					// 首次压缩没有可复用检查点，只能同步生成。
+					checkpoint =
+						(await this.buildSummarizedCheckpoint({
+							session,
+							policy,
+							coordinationConversationId,
+							throughConversationRevision,
+							requestId: currentRequestId,
+							plan,
+							sourceFingerprint: rawCheckpoint.sourceFingerprint,
+							signal,
+						})) ?? rawCheckpoint;
 				}
-				if (!checkpoint) checkpoint = rawCheckpoint;
 			}
 		}
 		const generation = createTeamSharedContextGeneration({
@@ -451,6 +415,149 @@ export class TeamSharedContextService {
 			checkpoint: persisted.checkpoint,
 			generation: { ...persisted.generation, checkpointId: persisted.generation.checkpointId },
 		};
+	}
+
+	/** 同步生成压缩检查点；失败时降级为 null，由调用方回退到未压缩检查点。 */
+	private async buildSummarizedCheckpoint(input: {
+		readonly session: TeamSessionDocument;
+		readonly policy: TeamContextProjectionPolicy;
+		readonly coordinationConversationId: string;
+		readonly throughConversationRevision: number;
+		readonly requestId: string;
+		readonly plan: TeamSharedContextCompactionPlan;
+		readonly sourceFingerprint: string;
+		readonly signal?: AbortSignal;
+	}): Promise<TeamSharedContextCheckpoint | undefined> {
+		const {
+			session,
+			policy,
+			coordinationConversationId,
+			throughConversationRevision,
+			requestId,
+			plan,
+			sourceFingerprint,
+			signal,
+		} = input;
+		const summaryObservation = {
+			teamId: session.teamId,
+			coordinationConversationId,
+			requestTurnId: requestId,
+			projectionPolicyId: policy.id,
+			sourceEntryCount: plan.sourceRecords.length,
+			summarizedEntryCount: plan.sourceRecords.length - plan.tailRecords.length,
+			retainedEntryCount: plan.tailRecords.length,
+			sourceFingerprint,
+		};
+		this.options.observations(session)?.publishSharedContextSummary({ ...summaryObservation, phase: "started" });
+		this.options.onSummaryProgress?.({ teamSessionId: session.id, requestId, phase: "started" });
+		let summary: string | undefined;
+		try {
+			summary =
+				plan.summaryInputRecords.length === 0 && plan.previousSummary
+					? plan.previousSummary
+					: (
+							await this.summarizeWithTimeout(
+								coordinationConversationId,
+								plan.summaryInputRecords.map((record) => ({
+									type: `agent-team.shared-${record.kind}.v1`,
+									content: record.content,
+									modelVisible: true,
+									display: false,
+									timestamp: record.sourceTimestamp,
+									metadata: {
+										sourceEntryId: record.sourceEntryId,
+										sourceTurnId: record.sourceTurnId,
+										sourceAuthorId: record.sourceAuthorId,
+										projectionPolicyId: record.projectionPolicyId,
+									},
+								})),
+								plan.previousSummary,
+								signal,
+							)
+						).summary;
+		} catch (error) {
+			// 调用方中止不是性能问题：原样传出，让上层把这个 attempt 结束掉。
+			if (signal?.aborted) {
+				this.options.onSummaryProgress?.({ teamSessionId: session.id, requestId, phase: "settled" });
+				throw error;
+			}
+			this.options.observations(session)?.publishSharedContextSummary({
+				...summaryObservation,
+				phase: "failed",
+				failure: runtimeObservationFailure(error),
+			});
+			this.options.onSummaryProgress?.({ teamSessionId: session.id, requestId, phase: "settled" });
+			// 摘要失败只是性能问题：降级为未压缩检查点，让回合继续，之后重试。
+			log.warn("shared context summary failed; falling back to uncompressed checkpoint", {
+				teamSessionId: session.id,
+				requestId,
+				timedOut: error instanceof SharedContextSummaryTimeoutError,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		}
+		const checkpoint = createCompactedTeamSharedContextCheckpoint({
+			coordinationConversationId,
+			throughConversationRevision,
+			policyVersion: policy.id,
+			plan,
+			summary,
+		});
+		this.options.observations(session)?.publishSharedContextSummary({
+			...summaryObservation,
+			phase: "completed",
+			checkpointId: checkpoint.id,
+			summary,
+		});
+		this.options.onSummaryProgress?.({ teamSessionId: session.id, requestId, phase: "settled" });
+		return checkpoint;
+	}
+
+	/** 后台预热压缩检查点：不阻塞任何成员回合，结果落盘供后续回合直接命中。 */
+	private scheduleSummaryWarmup(input: {
+		readonly session: TeamSessionDocument;
+		readonly policy: TeamContextProjectionPolicy;
+		readonly coordinationConversationId: string;
+		readonly throughConversationRevision: number;
+		readonly requestId: string;
+		readonly plan: TeamSharedContextCompactionPlan;
+		readonly sourceFingerprint: string;
+	}): void {
+		if (this.warmups.has(input.session.id)) return;
+		const warmup = (async () => {
+			try {
+				const checkpoint = await this.buildSummarizedCheckpoint({
+					session: input.session,
+					policy: input.policy,
+					coordinationConversationId: input.coordinationConversationId,
+					throughConversationRevision: input.throughConversationRevision,
+					requestId: input.requestId,
+					plan: input.plan,
+					sourceFingerprint: input.sourceFingerprint,
+				});
+				if (!checkpoint) return;
+				await this.options.collaborationStore.ensureSharedContext(
+					input.session,
+					checkpoint,
+					createTeamSharedContextGeneration({
+						teamRevision: input.session.teamRevision ?? 0,
+						checkpoint,
+					}),
+				);
+				log.info("shared context summary warmup persisted", {
+					teamSessionId: input.session.id,
+					checkpointId: checkpoint.id,
+				});
+			} catch (error) {
+				log.warn("shared context summary warmup failed", {
+					teamSessionId: input.session.id,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			} finally {
+				this.warmups.delete(input.session.id);
+			}
+		})();
+		this.warmups.set(input.session.id, warmup);
 	}
 
 	/** 摘要调用强加硬超时，并把它与调用方中止信号合流。 */
