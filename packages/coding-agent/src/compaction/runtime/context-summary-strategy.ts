@@ -64,6 +64,8 @@ export class CodingAgentContextSummaryStrategy {
 			apiKey,
 			input.customInstructions,
 			signal,
+			// 摘要仅整理既有记录，显式用 low 避免 compaction 默认回落到 high 拖慢数分钟。
+			{ reasoning: "low" },
 		);
 		signal.throwIfAborted();
 		return {

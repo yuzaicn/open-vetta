@@ -88,6 +88,7 @@ export interface AgentTeamSessionServiceOptions {
 	readonly sharedContextCompaction?: {
 		readonly maxCharacters: number;
 		readonly keepRecentCharacters: number;
+		readonly summaryTimeoutMs?: number;
 	};
 }
 
@@ -183,6 +184,15 @@ export class AgentTeamSessionService {
 			extensions: this.extensions,
 			readSession: (teamSessionId) => this.read(teamSessionId),
 			observations: (session) => this.observations(session),
+			onSummaryProgress: (progress) => {
+				this.eventHub.publish({
+					type: "desktop.team-shared-context-summary",
+					conversationId: progress.teamSessionId,
+					requestId: progress.requestId,
+					phase: progress.phase,
+					timestamp: Date.now(),
+				});
+			},
 			compaction: sharedContextCompaction,
 		});
 		this.publicationWorkflow = new TeamPublicationWorkflow({
