@@ -23,6 +23,7 @@
 		"test": "bun ../../scripts/quality/run-vitest.mjs --run"
 	},
 	"dependencies": {
+		"@sinclair/typebox": "^0.34.41",
 		"@vetta/host-protocol": "workspace:*",
 		"@vetta/coding-agent": "workspace:*",
 		"croner": "^8.1.2"

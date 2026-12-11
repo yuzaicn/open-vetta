@@ -164,9 +164,12 @@ export async function startHostDaemon(
 
 	const runtimeHost = new AgentRuntimeHost({
 		hostId: config.hostId,
+		hostStateDir: config.stateDir,
 		credentials,
+		approvals,
 		audit,
 		specSource: (agentId) => specs.read(agentId),
+		listAllSpecs: () => specs.listAll().map((entry) => entry.spec),
 		imGatewayControl: {
 			start: (agent) => imSupervisor.start(agent),
 			stop: (agentId) => imSupervisor.stop(agentId),

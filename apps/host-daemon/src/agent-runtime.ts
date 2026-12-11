@@ -8,12 +8,19 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentHostBinding, TriggerEnvelope } from "@vetta/host-protocol";
 import { deriveSessionKey } from "@vetta/host-protocol";
+import type { ApprovalBroker } from "./approvals.js";
 import type { AuditSink } from "./audit.js";
 import type { CredentialStore } from "./credentials.js";
+import type { ActiveTurnContext } from "./tool-guard.js";
 import { resolveGuardClass, resolveGuardPolicy, TurnBudget } from "./trigger-guards.js";
 
 export interface LoadedRuntime {
-	readonly prompt: (sessionKey: string, text: string, signal?: AbortSignal) => Promise<{ text: string }>;
+	readonly prompt: (
+		sessionKey: string,
+		text: string,
+		signal?: AbortSignal,
+		turnContext?: ActiveTurnContext,
+	) => Promise<{ text: string }>;
 	readonly abort: (sessionKey: string) => Promise<void>;
 	readonly activeTurns: () => number;
 	readonly sessionCount: () => number;
@@ -22,7 +29,9 @@ export interface LoadedRuntime {
 
 export interface AgentRuntimeHostOptions {
 	readonly hostId: string;
+	readonly hostStateDir?: string;
 	readonly credentials: CredentialStore;
+	readonly approvals?: ApprovalBroker;
 	readonly audit: AuditSink;
 	/** 由宿主注入的真实 RuntimeHost 装配；V1 无 Electron，走 cli-host 无头链路。 */
 	readonly createRuntime: (input: {
@@ -30,6 +39,11 @@ export interface AgentRuntimeHostOptions {
 		readonly agentDir: string;
 		readonly workspacePath: string;
 		readonly subKey: string;
+		readonly hostId: string;
+		readonly hostStateDir: string;
+		readonly siblingAgentDirs: readonly string[];
+		readonly approvals?: ApprovalBroker;
+		readonly audit: AuditSink;
 	}) => Promise<LoadedRuntime>;
 	readonly imGatewayControl: {
 		start(agent: AgentHostBinding): Promise<void>;
@@ -37,6 +51,7 @@ export interface AgentRuntimeHostOptions {
 		status(agentId: string): Array<{ bindingId: string; channel: string; status: string }>;
 	};
 	readonly specSource: (agentId: string) => { revision: number; spec: AgentHostBinding } | null;
+	readonly listAllSpecs?: () => readonly AgentHostBinding[];
 }
 
 interface AgentEntry {
@@ -79,11 +94,19 @@ export class AgentRuntimeHost {
 		mkdirSync(agent.workspacePath, { recursive: true, mode: 0o700 });
 
 		// 密钥只在本进程内存里交给 runtime，绝不写 env / argv / 磁盘。
+		const siblingAgentDirs = (this.options.listAllSpecs?.() ?? [])
+			.filter((other) => other.agentId !== agent.agentId)
+			.flatMap((other) => [other.workspacePath, other.agentDir]);
 		entry.runtime = await this.options.createRuntime({
 			agent,
 			agentDir: agent.agentDir,
 			workspacePath: agent.workspacePath,
 			subKey,
+			hostId: this.options.hostId,
+			hostStateDir: this.options.hostStateDir ?? "/var/lib/vetta-hostd",
+			siblingAgentDirs,
+			approvals: this.options.approvals,
+			audit: this.options.audit,
 		});
 		entry.revision = stored.revision;
 		await this.options.imGatewayControl.start(agent);
@@ -135,8 +158,16 @@ export class AgentRuntimeHost {
 
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), policy.maxTurnDurationMs);
+		const turnContext: ActiveTurnContext = {
+			triggerId: envelope.triggerId,
+			budget,
+			unattended: envelope.unattended,
+			actorKind: envelope.actor.actorKind,
+			actorId: envelope.actor.actorId,
+			signal: controller.signal,
+		};
 		try {
-			const result = await runtime.prompt(sessionKey, envelope.payload.text, controller.signal);
+			const result = await runtime.prompt(sessionKey, envelope.payload.text, controller.signal, turnContext);
 			this.options.audit.write({
 				schemaVersion: 1,
 				eventId: `aud-${randomUUID()}`,

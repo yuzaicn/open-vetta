@@ -10,5 +10,6 @@ export * from "./im-supervisor.js";
 export * from "./sandbox.js";
 export * from "./scheduler.js";
 export * from "./spec-store.js";
+export * from "./tool-guard.js";
 export * from "./trigger-guards.js";
 export * from "./uds-server.js";

@@ -2,7 +2,7 @@
  * 无头 RuntimeHost 装配：通过 @vetta/coding-agent/host-services 同进程嵌入，
  * 密钥仅经闭包注入内存态 AuthStorage，绝不落 env / argv / 磁盘。
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	createCodingAgentAuthRuntime,
@@ -12,6 +12,15 @@ import {
 import type { CodingAgentSession } from "@vetta/coding-agent/sdk";
 import type { AgentHostBinding } from "@vetta/host-protocol";
 import type { LoadedRuntime } from "./agent-runtime.js";
+import type { ApprovalBroker } from "./approvals.js";
+import type { AuditSink } from "./audit.js";
+import type { BwrapSandboxRequest, SandboxRunResult } from "./sandbox.js";
+import {
+	type ActiveTurnContext,
+	createHardenedBashTool,
+	createHostToolGuardHookFactory,
+	HOST_SAFE_BUILTIN_TOOLS,
+} from "./tool-guard.js";
 
 /** 纯内存 AuthStorage 后端：绝不把子 Key 落成明文 auth.json。 */
 function createInMemoryAuthStorageBackend() {
@@ -51,12 +60,25 @@ function buildCleanToolEnv(workspacePath: string): Record<string, string> {
 	return out;
 }
 
-export async function createRealHeadlessRuntime(input: {
+export interface CreateRealHeadlessRuntimeInput {
 	readonly agent: AgentHostBinding;
 	readonly agentDir: string;
 	readonly workspacePath: string;
 	readonly subKey: string;
-}): Promise<LoadedRuntime> {
+	readonly hostId?: string;
+	readonly hostStateDir?: string;
+	readonly siblingAgentDirs?: readonly string[];
+	readonly approvals?: ApprovalBroker;
+	readonly audit?: AuditSink;
+	readonly bwrapPath?: string;
+	/** 测试可注入自定义沙箱执行器（验证完整无头会话链路而不依赖宿主机 bwrap）。 */
+	readonly sandboxRunner?: (
+		request: BwrapSandboxRequest,
+		options: { readonly bwrapPath?: string; readonly timeoutMs: number; readonly signal?: AbortSignal },
+	) => Promise<SandboxRunResult>;
+}
+
+export async function createRealHeadlessRuntime(input: CreateRealHeadlessRuntimeInput): Promise<LoadedRuntime> {
 	const { provider, modelId } = splitModelKey(input.agent.profileSnapshot.modelKey);
 	const sessionsDir = join(input.agentDir, "sessions");
 	mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
@@ -91,7 +113,32 @@ export async function createRealHeadlessRuntime(input: {
 	authStorage.setRuntimeApiKey(provider, input.subKey);
 	delete process.env.VETTA_SUBKEY;
 
-	const modelRuntime = createCodingAgentModelRuntime(authStorage, { modelsJsonPath: modelsPath });
+	// configFileSource 不可省：缺省时 local-model-config 会静默跳读 models.json，直接报 NO_MODEL。
+	const modelRuntime = createCodingAgentModelRuntime(authStorage, {
+		modelsJsonPath: modelsPath,
+		configFileSource: { exists: existsSync, read: (path) => readFileSync(path, "utf8") },
+	});
+	const cleanEnv = buildCleanToolEnv(input.workspacePath);
+	// 当前活跃回合上下文（由会话串行队列保证单会话一次只执行一回合，供 PreToolUse 闸门读取）
+	let currentTurn: ActiveTurnContext | undefined;
+
+	const hardenedBash = createHardenedBashTool({
+		agent: input.agent,
+		hostStateDir: input.hostStateDir ?? "/var/lib/vetta-hostd",
+		siblingAgentDirs: input.siblingAgentDirs ?? [],
+		cleanEnv,
+		secretValues: [input.subKey],
+		bwrapPath: input.bwrapPath,
+		runner: input.sandboxRunner,
+	});
+	const toolGuardHookFactory = createHostToolGuardHookFactory({
+		hostId: input.hostId ?? input.agent.hostId,
+		agent: input.agent,
+		approvals: input.approvals,
+		audit: input.audit,
+		getActiveTurn: () => currentTurn,
+	});
+
 	const host = createCodingAgentHostWithServices({
 		authStorage,
 		modelRuntime,
@@ -99,7 +146,10 @@ export async function createRealHeadlessRuntime(input: {
 			cwd: input.workspacePath,
 			agentDir: input.agentDir,
 			appendSystemPrompt: input.agent.profileSnapshot.systemPrompt,
-			env: buildCleanToolEnv(input.workspacePath),
+			env: cleanEnv,
+			activeTools: [...HOST_SAFE_BUILTIN_TOOLS],
+			customTools: [hardenedBash],
+			additionalHookAdapterFactories: [toolGuardHookFactory],
 		},
 	});
 
@@ -120,10 +170,16 @@ export async function createRealHeadlessRuntime(input: {
 	}
 
 	return {
-		async prompt(sessionKey: string, text: string, signal?: AbortSignal): Promise<{ text: string }> {
+		async prompt(
+			sessionKey: string,
+			text: string,
+			signal?: AbortSignal,
+			turnContext?: ActiveTurnContext,
+		): Promise<{ text: string }> {
 			const run = async (): Promise<{ text: string }> => {
 				const sess = await getOrCreateSession(sessionKey);
 				active += 1;
+				currentTurn = turnContext;
 				let collected = "";
 				const unsub = sess.subscribe((ev) => {
 					if (ev.type === "message_update") {
@@ -140,6 +196,7 @@ export async function createRealHeadlessRuntime(input: {
 				} finally {
 					signal?.removeEventListener("abort", onAbort);
 					unsub();
+					currentTurn = undefined;
 					active -= 1;
 				}
 			};

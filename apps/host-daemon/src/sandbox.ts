@@ -59,13 +59,22 @@ export interface SandboxRunResult {
 	readonly stdout: string;
 	readonly stderr: string;
 	readonly timedOut: boolean;
+	readonly aborted: boolean;
 }
 
-/** 在沙箱内跑一条命令；超时即 SIGKILL，不留孤儿进程。 */
+/** 在沙箱内跑一条命令；超时或 AbortSignal 触发即 SIGKILL 整个进程组，不留孤儿进程。 */
 export async function runInHardenedSandbox(
 	request: BwrapSandboxRequest,
-	options: { readonly bwrapPath?: string; readonly timeoutMs: number; readonly maxOutputBytes?: number },
+	options: {
+		readonly bwrapPath?: string;
+		readonly timeoutMs: number;
+		readonly maxOutputBytes?: number;
+		readonly signal?: AbortSignal;
+	},
 ): Promise<SandboxRunResult> {
+	if (options.signal?.aborted) {
+		return { code: null, stdout: "", stderr: "aborted before spawn", timedOut: false, aborted: true };
+	}
 	const limit = options.maxOutputBytes ?? 1024 * 1024;
 	const args = buildHardenedBwrapArgs(request);
 	return await new Promise<SandboxRunResult>((resolve) => {
@@ -78,14 +87,32 @@ export async function runInHardenedSandbox(
 		let stdout = "";
 		let stderr = "";
 		let timedOut = false;
-		const timer = setTimeout(() => {
-			timedOut = true;
+		let aborted = false;
+
+		const killGroup = () => {
 			try {
 				if (child.pid) process.kill(-child.pid, "SIGKILL");
 			} catch {
 				child.kill("SIGKILL");
 			}
+		};
+
+		const timer = setTimeout(() => {
+			timedOut = true;
+			killGroup();
 		}, options.timeoutMs);
+
+		const onAbort = () => {
+			aborted = true;
+			killGroup();
+		};
+		options.signal?.addEventListener("abort", onAbort, { once: true });
+
+		const cleanup = () => {
+			clearTimeout(timer);
+			options.signal?.removeEventListener("abort", onAbort);
+		};
+
 		child.stdout?.on("data", (chunk: Buffer) => {
 			if (stdout.length < limit) stdout += chunk.toString("utf8");
 		});
@@ -93,13 +120,12 @@ export async function runInHardenedSandbox(
 			if (stderr.length < limit) stderr += chunk.toString("utf8");
 		});
 		child.once("error", (error) => {
-			clearTimeout(timer);
-			resolve({ code: null, stdout, stderr: `${stderr}\n${String(error)}`, timedOut });
+			cleanup();
+			resolve({ code: null, stdout, stderr: `${stderr}\n${String(error)}`, timedOut, aborted });
 		});
 		child.once("close", (code) => {
-			clearTimeout(timer);
-			// 输出里若意外出现密钥模式，说明隔离假设被破坏，调用方必须据此告警。
-			resolve({ code, stdout, stderr, timedOut });
+			cleanup();
+			resolve({ code, stdout, stderr, timedOut, aborted });
 		});
 	});
 }
