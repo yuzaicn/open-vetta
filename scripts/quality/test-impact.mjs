@@ -157,6 +157,11 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"packages/theme-ui/src/settings/index.ts",
 		desktopTests("src/renderer/domains/settings/components/ModelsFetchedModelsDrawer.test.tsx"),
 	],
+	// 官方插件类型合同本身无独立单测，由桌面插件官方桥接测试消费验证。
+	[
+		"packages/plugins/plugin-sdk/src/official.ts",
+		desktopTests("src/renderer/domains/plugins/runtime/plugin-official-webhook.test.ts"),
+	],
 ]);
 
 function workspaceForFile(file) {
@@ -396,20 +401,25 @@ function runTargetedTests(target) {
 	if (target.relatedSources.length === 0) return 0;
 
 	ok(`[test:impact] ${target.key}: tests related to ${target.relatedSources.join(", ")}`);
-	const related = runCapturedBun(
-		[
-			runner,
-			"related",
-			...target.relatedSources,
-			"--run",
-			"--passWithNoTests=false",
-			...target.vitestArgs,
-			...target.directTests.map((test) => `--exclude=${test}`),
-		],
-		cwd,
-	);
+	const relatedArgs = [
+		runner,
+		"related",
+		...target.relatedSources,
+		"--run",
+		"--passWithNoTests=false",
+		...target.vitestArgs,
+	];
+	const related = runCapturedBun([...relatedArgs, ...target.directTests.map((test) => `--exclude=${test}`)], cwd);
 	if (related.code === 0) return 0;
-	if (!/No test files found|No test suite found/i.test(related.output)) return related.code;
+	// 新增包首提时，包内全部测试都属于直测，排除后 related 无剩余。此为覆盖已足，回落不排除后重跑。
+	const retried =
+		target.directTests.length > 0 && /No test files found|No test suite found/i.test(related.output)
+			? runCapturedBun(relatedArgs, cwd)
+			: null;
+	if (retried?.code === 0) return 0;
+	if (!/No test files found|No test suite found/i.test(retried?.output ?? related.output)) {
+		return retried?.code ?? related.code;
+	}
 
 	console.error(`[test:impact] ${target.key}: no related tests found; add a regression test or explicit test mapping`);
 	return 1;

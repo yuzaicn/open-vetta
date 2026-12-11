@@ -39,6 +39,8 @@ const UPSTREAM_ALLOWLIST = new Set([
 	"apps/desktop/src/preload/index.ts",
 	// 第 11 处上游触点：Desktop Renderer 独立托管主机路由入口
 	"apps/desktop/src/renderer/router.tsx",
+	// 第 12 处上游触点：affected 测试选择器补托管主机三包显式测试映射
+	"scripts/quality/test-impact.mjs",
 ]);
 
 function gitLines(args) {
