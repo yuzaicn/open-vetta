@@ -12,6 +12,7 @@ import (
 	"vetta-im-gateway/internal/command"
 	"vetta-im-gateway/internal/hostclient"
 	hclocal "vetta-im-gateway/internal/hostclient/local"
+	hcremote "vetta-im-gateway/internal/hostclient/remote"
 	"vetta-im-gateway/internal/hostproto"
 	"vetta-im-gateway/internal/router"
 	"vetta-im-gateway/internal/state"
@@ -170,14 +171,25 @@ func runHostWithIO(opts hostOptions) int {
 				"serverUrl":  initFrame.CodingAgent.ServerURL,
 			})
 	}
-	hostClient := hclocal.New(hclocalOpts)
+	var hostClient hostclient.HostClient
+	closeOnIdle := true
+	if initFrame.RemoteHost != nil && initFrame.RemoteHost.SocketPath != "" {
+		hostClient = hcremote.New(hcremote.Options{
+			SocketPath: initFrame.RemoteHost.SocketPath,
+			Token:      initFrame.RemoteHost.Token,
+		})
+		closeOnIdle = false
+	} else {
+		hostClient = hclocal.New(hclocalOpts)
+	}
 	pool := hostclient.NewProcessPool(hostClient, 0)
 	// IM messages arrive sparsely. Keep coding-agent subprocesses warm
 	// between turns of the SAME chat is wasteful, and — worse — the
 	// subprocess holds the session-file lockfile for its entire lifetime,
 	// which would block desktop-app from opening that session in its
-	// sidebar. Close on idle.
-	pool.SetCloseOnIdle(true)
+	// sidebar. Close on idle. In remote mode the single writer lives in
+	// vetta-hostd, so the UDS session is kept warm instead.
+	pool.SetCloseOnIdle(closeOnIdle)
 
 	// 3. Build transport from injected config. errAwaitingBind is a
 	//    legitimate startup state for the wechat slot — we park the
@@ -217,6 +229,17 @@ func runHostWithIO(opts hostOptions) int {
 			ChatID:   chatID,
 			UserID:   userID,
 			Explicit: explicit,
+		})
+	})
+	r.SetApprovalHandler(func(cb router.ApprovalCallback) {
+		_ = out.WriteFrame(hostproto.ApprovalDecideEvent{
+			Type:       hostproto.TypeApprovalDecide,
+			ApprovalID: cb.ApprovalID,
+			Decision:   cb.Decision,
+			ApproverID: cb.ApproverID,
+			ChatID:     cb.ChatID,
+			Signature:  cb.Signature,
+			ExpiresAt:  cb.ExpiresAt,
 		})
 	})
 

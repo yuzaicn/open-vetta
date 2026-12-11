@@ -5,6 +5,8 @@
     "": {
       "name": "pi-monorepo",
       "dependencies": {
+        "@vetta/host-client": "workspace:*",
+        "@vetta/host-protocol": "workspace:*",
         "@mariozechner/jiti": "^2.6.5",
         "@radix-ui/react-popover": "^1.1.15",
         "@radix-ui/react-select": "^2.2.6",
@@ -64,6 +66,8 @@
       "name": "@vetta/desktop",
       "version": "0.6.52",
       "dependencies": {
+        "@vetta/host-client": "workspace:*",
+        "@vetta/host-protocol": "workspace:*",
         "@dagrejs/dagre": "^3.0.0",
         "@fontsource-variable/geist": "^5.2.8",
         "@iconify-json/solar": "^1.2.10",
@@ -230,6 +234,24 @@
         "postcss": "8.5.6",
         "tailwindcss": "4.3.3",
         "typescript": "~5.9.3",
+      },
+    },
+    "apps/host-daemon": {
+      "name": "@vetta/host-daemon",
+      "version": "0.0.1",
+      "bin": {
+        "vetta-hostd": "dist/main.js",
+      },
+      "dependencies": {
+        "@sinclair/typebox": "^0.34.41",
+        "@vetta/coding-agent": "workspace:*",
+        "@vetta/host-protocol": "workspace:*",
+        "croner": "^8.1.2",
+      },
+      "devDependencies": {
+        "@types/node": "^22.10.5",
+        "@vetta/host-client": "workspace:*",
+        "typescript": "^5.9.2",
       },
     },
     "apps/remote-relay": {
@@ -410,6 +432,29 @@
       "devDependencies": {
         "@types/node": "^22.10.5",
         "shx": "^0.4.0",
+        "typescript": "^5.9.2",
+      },
+    },
+    "packages/host-client": {
+      "name": "@vetta/host-client",
+      "version": "0.0.1",
+      "dependencies": {
+        "@vetta/host-protocol": "workspace:*",
+        "zod": "^4.4.3",
+      },
+      "devDependencies": {
+        "@types/node": "^22.10.5",
+        "typescript": "^5.9.2",
+      },
+    },
+    "packages/host-protocol": {
+      "name": "@vetta/host-protocol",
+      "version": "0.0.1",
+      "dependencies": {
+        "zod": "^4.4.3",
+      },
+      "devDependencies": {
+        "@types/node": "^22.10.5",
         "typescript": "^5.9.2",
       },
     },

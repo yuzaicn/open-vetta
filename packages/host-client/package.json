@@ -1,0 +1,36 @@
+{
+	"name": "@vetta/host-client",
+	"version": "0.0.1",
+	"description": "Client side of the Vetta managed-host protocol: device keys, signed control-plane calls, spec sync and session streaming.",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./device-keys": {
+			"types": "./dist/device-keys.d.ts",
+			"import": "./dist/device-keys.js"
+		},
+		"./client": {
+			"types": "./dist/client.d.ts",
+			"import": "./dist/client.js"
+		}
+	},
+	"files": ["dist"],
+	"scripts": {
+		"clean": "rm -rf dist",
+		"build": "tsgo -p tsconfig.build.json",
+		"test": "bun ../../scripts/quality/run-vitest.mjs --run"
+	},
+	"dependencies": {
+		"@vetta/host-protocol": "workspace:*",
+		"zod": "^4.4.3"
+	},
+	"devDependencies": {
+		"@types/node": "^22.10.5",
+		"typescript": "^5.9.2"
+	}
+}

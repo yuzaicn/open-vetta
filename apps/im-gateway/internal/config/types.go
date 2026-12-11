@@ -136,6 +136,11 @@ type HostClientConfig struct {
 	// packages/coding-agent).
 	CodingAgentBin string `yaml:"codingAgentBin,omitempty"`
 
+	// Mode selects "local" (default, spawn subprocess) or "remote" (UDS to vetta-hostd).
+	Mode string `yaml:"mode,omitempty"`
+	// RemoteSocket is the vetta-hostd Unix Domain Socket path when Mode == "remote".
+	RemoteSocket string `yaml:"remoteSocket,omitempty"`
+
 	// PoolMaxSize is the maximum number of concurrently held subprocesses.
 	// Zero means use DefaultPoolMaxSize.
 	PoolMaxSize int `yaml:"poolMaxSize,omitempty"`

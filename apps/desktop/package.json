@@ -168,6 +168,8 @@
 		"@vetta/runtime-telemetry": "workspace:*",
 		"@vetta/runtime-tools": "workspace:*",
 		"@vetta/ssh-transport": "workspace:*",
+		"@vetta/host-protocol": "workspace:*",
+		"@vetta/host-client": "workspace:*",
 		"@vetta/toolkit": "workspace:*",
 		"@xterm/addon-fit": "^0.11.0",
 		"@xterm/addon-serialize": "^0.14.0",
