@@ -155,7 +155,11 @@
 			"@vetta/host-protocol/signing": ["./packages/host-protocol/src/signing.ts"],
 			"@vetta/host-protocol/*": ["./packages/host-protocol/src/*"],
 			"@vetta/host-client": ["./packages/host-client/src/index.ts"],
-			"@vetta/host-client/*": ["./packages/host-client/src/*"]
+			"@vetta/host-client/device-keys": ["./packages/host-client/src/device-keys.ts"],
+			"@vetta/host-client/client": ["./packages/host-client/src/client.ts"],
+			"@vetta/host-client/*": ["./packages/host-client/src/*"],
+			"@vetta/host-daemon": ["./apps/host-daemon/src/index.ts"],
+			"@vetta/host-daemon/*": ["./apps/host-daemon/src/*"]
 		}
 	},
 	"include": [

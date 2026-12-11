@@ -55,6 +55,7 @@
 			"@vetta/coding-agent/resources": ["../../packages/coding-agent/src/public-api/resources.ts"],
 			"@vetta/coding-agent/rpc": ["../../packages/coding-agent/src/public-api/rpc.ts"],
 			"@vetta/coding-agent/runtime": ["../../packages/coding-agent/src/public-api/runtime.ts"],
+			"@vetta/coding-agent/sdk": ["../../packages/coding-agent/src/public-api/sdk.ts"],
 			"@vetta/coding-agent/settings": ["../../packages/coding-agent/src/public-api/settings.ts"],
 			"@vetta/coding-agent/*": ["../../packages/coding-agent/src/*"],
 			"@vetta/cli-host": ["../cli-host/src/index.ts"],
