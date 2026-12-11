@@ -83,6 +83,8 @@ describe("DefaultCodingAgentContextRuntime", () => {
 				_model: Model<Api>,
 				_apiKey: string,
 				customInstructions: string | undefined,
+				_signal: AbortSignal,
+				_context?: { reasoning?: string },
 			) => ({
 				summary: "shared public summary",
 				firstKeptEntryId: preparation.firstKeptEntryId,
