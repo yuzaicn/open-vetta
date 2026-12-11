@@ -150,6 +150,10 @@ export async function createRealHeadlessRuntime(input: CreateRealHeadlessRuntime
 			activeTools: [...HOST_SAFE_BUILTIN_TOOLS],
 			customTools: [hardenedBash],
 			additionalHookAdapterFactories: [toolGuardHookFactory],
+			// 主机上同机多 Bot 共用宿主用户目录：若继承 ~/.agents/skills，操作者个人技能
+			// 会串进每个 Bot 的上下文，且每次建会话都全量扫描该目录。技能只经绑定
+			// 规格（skillRefs）与 agentDir 下发。
+			includeAgentSkills: false,
 		},
 	});
 
