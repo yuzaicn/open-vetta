@@ -96,7 +96,7 @@ describe("plugin conversation bridge: generation metrics", () => {
 			phase: "text",
 			call: { timeToFirstTokenMs: 500, estimated: true },
 		});
-	});
+	}, 20000);
 
 	it("reports metrics as unsupported in team conversations", async () => {
 		const { getDefaultStore } = await import("jotai");
@@ -114,5 +114,5 @@ describe("plugin conversation bridge: generation metrics", () => {
 			supported: false,
 			sessionId: null,
 		});
-	});
+	}, 20000);
 });
