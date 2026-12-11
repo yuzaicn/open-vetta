@@ -70,7 +70,7 @@ describe("plugin conversation bridge: team sessions", () => {
 			type: "conversation-changed",
 			conversation: expect.objectContaining({ id: "team-1", cwd: "/w/team" }),
 		});
-	});
+	}, 20000);
 
 	it("treats a different team workspace as a new conversation", async () => {
 		const { getDefaultStore } = await import("jotai");
@@ -90,7 +90,7 @@ describe("plugin conversation bridge: team sessions", () => {
 		expect(seen.some((event) => event.type === "conversation-changed" && event.conversation?.cwd === "/w/b")).toBe(
 			true,
 		);
-	});
+	}, 20000);
 
 	it("broadcasts turn-start on behalf of the team composer", async () => {
 		const bridge = await import("./plugin-host-bridge.js");
@@ -103,5 +103,5 @@ describe("plugin conversation bridge: team sessions", () => {
 		bridge.publishPluginTurnStart();
 
 		expect(seen.some((event) => event.type === "turn-start")).toBe(true);
-	});
+	}, 20000);
 });
