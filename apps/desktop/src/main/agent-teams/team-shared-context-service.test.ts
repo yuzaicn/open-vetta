@@ -83,7 +83,10 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 	it("falls back to raw checkpoint and emits progress when summary exceeds timeout", async () => {
 		const { session, messages, collaborationStore, sessionState } = createTestFixture();
 		const progress: TeamSharedContextSummaryProgress[] = [];
-		const published: unknown[] = [];
+		const publishedSummaries: unknown[] = [];
+		const publishSharedContextSummary = (event: unknown) => {
+			publishedSummaries.push(event);
+		};
 		const runtime = {
 			readSessionDocument: () => ({ entries: [], activeLeafId: undefined, revision: 2 }),
 			summarizeSessionContext: vi.fn(
@@ -108,7 +111,7 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 			sessionState,
 			extensions,
 			readSession: async () => session,
-			observations: () => ({ publishSharedContextSummary: (event: unknown) => published.push(event) }) as never,
+			observations: () => ({ publishSharedContextSummary }) as never,
 			onSummaryProgress: (event) => progress.push(event),
 			compaction: { maxCharacters: 1, keepRecentCharacters: 0, summaryTimeoutMs: 25 },
 		});
@@ -120,7 +123,10 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 			{ teamSessionId: session.id, requestId: "req-timeout", phase: "started" },
 			{ teamSessionId: session.id, requestId: "req-timeout", phase: "settled" },
 		]);
-		expect(published.at(-1)).toMatchObject({ phase: "failed" });
+		expect(publishedSummaries).toEqual([
+			expect.objectContaining({ phase: "started" }),
+			expect.objectContaining({ phase: "failed" }),
+		]);
 	});
 
 	it("rethrows caller aborts instead of falling back", async () => {

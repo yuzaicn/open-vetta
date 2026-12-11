@@ -45,8 +45,14 @@ function createTestAssembly(options: {
 			readAvailableModels: () => [],
 			resolveApiKey: async () => undefined,
 		},
-		executionController: { isBusy: () => false, reconfigure: async () => {} },
-		configurationController: { setSteeringMode: () => {}, setFollowUpMode: () => {} },
+		executionController: {
+			isBusy: () => false,
+			reconfigure: async () => {},
+		},
+		configurationController: {
+			setSteeringMode: () => {},
+			setFollowUpMode: () => {},
+		},
 		workspaceView: {
 			readWorkingDirectory: () => undefined,
 		},

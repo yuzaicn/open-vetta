@@ -282,7 +282,12 @@ describe("installed standalone CLI artifact", () => {
 			),
 		).toBe(false);
 
-		activeProcess = startInstalledCli(artifact.binaryPath, fixture, isolatedEnv, { skillPath });
+		// This case asserts host/MCP tools directly on the request surface, not the
+		// progressive disclosure policy, so opt into the full tool surface.
+		activeProcess = startInstalledCli(artifact.binaryPath, fixture, isolatedEnv, {
+			skillPath,
+			extraArgs: ["--all-tools"],
+		});
 		const initialState = await activeProcess.request("installed-state-a", "get_state");
 		const sessionFile = readSessionFile(initialState);
 		const sessionId = readSessionId(initialState);
@@ -313,7 +318,7 @@ describe("installed standalone CLI artifact", () => {
 
 		activeProcess = startInstalledCli(artifact.binaryPath, fixture, isolatedEnv, {
 			skillPath,
-			extraArgs: ["--session", sessionFile],
+			extraArgs: ["--session", sessionFile, "--all-tools"],
 		});
 		const resumedState = await activeProcess.request("installed-state-b", "get_state");
 		expect(readSessionFile(resumedState)).toBe(sessionFile);
@@ -652,7 +657,10 @@ describe("installed standalone CLI artifact", () => {
 		}));
 		fixture = await createAgentRpcFixture({ baseUrl: providerServer.baseUrl });
 		const isolatedEnv = createIsolatedArtifactEnv(fixture);
-		activeProcess = startInstalledCli(artifact.binaryPath, fixture, isolatedEnv);
+		// Dynamic Skill/MCP assertions read the tool list directly, so opt into the full tool surface.
+		activeProcess = startInstalledCli(artifact.binaryPath, fixture, isolatedEnv, {
+			extraArgs: ["--all-tools"],
+		});
 		const initialState = await activeProcess.request("installed-dynamic-state-before", "get_state");
 		const sessionFile = readSessionFile(initialState);
 		const sessionId = readSessionId(initialState);
