@@ -177,6 +177,20 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 			"src/renderer/domains/conversation/components/input-bar/PluginComposerActions.test.tsx",
 		),
 	],
+	// 离屏截图精确倍率合同由宿主离屏截图倍率单测覆盖。
+	[
+		"packages/plugins/plugin-sdk/src/capture.ts",
+		desktopTests("src/main/plugins/offscreen-capture-pixel-ratio.test.ts"),
+	],
+	// 画布位图整图 LOD 已拆分为分层分块存储，由新分块测试回归验证。
+	[
+		"packages/plugins/presets/vetta-ui-design/src/canvas/raster-lod.ts",
+		{ workspaceKey: "presets/vetta-ui-design", tests: ["test/raster-tile-grid.test.ts"] },
+	],
+	[
+		"packages/plugins/presets/vetta-ui-design/test/raster-lod.test.ts",
+		{ workspaceKey: "presets/vetta-ui-design", tests: ["test/raster-tile-grid.test.ts"] },
+	],
 ]);
 
 function workspaceForFile(file) {
@@ -341,16 +355,6 @@ export function createImpactTestPlan(
 		const workspace = workspaceForFile(file);
 		if (!workspace) continue;
 		const relativeFile = file.slice(workspace.dir.length + 1);
-		if (!pathExists(file)) {
-			selectionErrors.push(`${file} was deleted; add an explicit regression test or mapping`);
-			continue;
-		}
-		if (RUNTIME_CONTRACT_PATTERN.test(relativeFile)) {
-			continue;
-		}
-		if (PACKAGE_CONFIG_PATTERN.test(relativeFile)) {
-			continue;
-		}
 		const mapped = EXPLICIT_SOURCE_TESTS.get(file);
 		if (mapped) {
 			const testWorkspace = WORKSPACE_PACKAGES.find((candidate) => candidate.key === mapped.workspaceKey);
@@ -361,6 +365,16 @@ export function createImpactTestPlan(
 			}
 			const target = targetForWorkspace(grouped, testWorkspace, selectionErrors);
 			target?.directTests.push(...mapped.tests);
+			continue;
+		}
+		if (!pathExists(file)) {
+			selectionErrors.push(`${file} was deleted; add an explicit regression test or mapping`);
+			continue;
+		}
+		if (RUNTIME_CONTRACT_PATTERN.test(relativeFile)) {
+			continue;
+		}
+		if (PACKAGE_CONFIG_PATTERN.test(relativeFile)) {
 			continue;
 		}
 		if (!CODE_FILE_PATTERN.test(relativeFile)) continue;

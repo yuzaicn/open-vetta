@@ -152,7 +152,7 @@ export function SettingsSidebarView({
 		const el = ref.current;
 		if (!el) return;
 		const frame = requestAnimationFrame(() => {
-			el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+			el.scrollTo?.({ top: el.scrollHeight, behavior: "smooth" });
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [expandedParentKey, ref]);
