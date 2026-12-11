@@ -162,6 +162,21 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"packages/plugins/plugin-sdk/src/official.ts",
 		desktopTests("src/renderer/domains/plugins/runtime/plugin-official-webhook.test.ts"),
 	],
+	// 视觉图片输入合同由桌面 AI 能力测试验证不支持图片的模型显式报错。
+	["packages/plugins/plugin-sdk/src/ai.ts", desktopTests("src/main/capabilities/ai-providers.test.ts")],
+	// 输入框动作与草稿读图由桌面输入栏组件测试覆盖。
+	[
+		"packages/plugins/plugin-sdk/src/composer-action.ts",
+		desktopTests("src/renderer/domains/conversation/components/input-bar/PluginComposerActions.test.tsx"),
+	],
+	// SDK barrel 无自有行为，随上述两项合同一并验证。
+	[
+		"packages/plugins/plugin-sdk/src/index.ts",
+		desktopTests(
+			"src/main/capabilities/ai-providers.test.ts",
+			"src/renderer/domains/conversation/components/input-bar/PluginComposerActions.test.tsx",
+		),
+	],
 ]);
 
 function workspaceForFile(file) {
