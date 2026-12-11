@@ -83,6 +83,15 @@ export interface DesktopTeamModelRequestStartedEvent {
 	readonly timestamp: number;
 }
 
+/** 成员回合在首次模型请求前正同步压缩团队共享上下文。 */
+export interface DesktopTeamSharedContextSummaryEvent {
+	readonly type: "desktop.team-shared-context-summary";
+	readonly conversationId: string;
+	readonly requestId: string;
+	readonly phase: "started" | "settled";
+	readonly timestamp: number;
+}
+
 /** Desktop display delta adapted from a neutral Runtime execution observation. */
 export interface DesktopTeamToolExecutionEvent {
 	readonly type: "desktop.team-tool-execution";
@@ -144,4 +153,5 @@ export type DesktopTeamSessionStreamEvent =
 	| Exclude<TeamSessionStreamEvent, { type: "session-snapshot" | "session-updated" }>
 	| DesktopTeamToolExecutionEvent
 	| DesktopTeamContextUsageEvent
-	| DesktopTeamModelRequestStartedEvent;
+	| DesktopTeamModelRequestStartedEvent
+	| DesktopTeamSharedContextSummaryEvent;

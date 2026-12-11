@@ -101,6 +101,8 @@ export function useTeamChatModel(
 	const [failedMemberIds, setFailedMemberIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [pending, setPending] = useState<TeamPendingRequest>();
 	const [modelRequestedIds, setModelRequestedIds] = useState<ReadonlySet<string>>(() => new Set());
+	// 共享上下文摘要是发请求前的同步阻塞阶段，需要单独文案，不能一直显示“团队正在加载”。
+	const [summarizingRequestIds, setSummarizingRequestIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [streams, setStreams] = useState<TeamStreamState>({});
 	const [status, setStatus] = useState<TeamChatStatus>("loading");
 	const [, startTeamTransition] = useTransition();
@@ -388,11 +390,26 @@ export function useTeamChatModel(
 					? event.teamSessionId
 					: event.conversationId;
 			if (!mounted || eventSessionId !== session.id) return;
+			if (event.type === "desktop.team-shared-context-summary") {
+				setSummarizingRequestIds((current) => {
+					const next = new Set(current);
+					if (event.phase === "started") next.add(event.requestId);
+					else next.delete(event.requestId);
+					return next;
+				});
+				return;
+			}
 			if (event.type === "desktop.team-model-request-started") {
 				console.info("[agent-team] model request event received", {
 					teamSessionId: session.id,
 					requestId: event.requestId,
 					eventDeliveryMs: Date.now() - event.timestamp,
+				});
+				setSummarizingRequestIds((current) => {
+					if (!current.has(event.requestId)) return current;
+					const next = new Set(current);
+					next.delete(event.requestId);
+					return next;
 				});
 				setModelRequestedIds((current) =>
 					current.has(event.requestId) ? current : new Set([...current, event.requestId]),
@@ -579,7 +596,13 @@ export function useTeamChatModel(
 		: false;
 	const pendingLabel =
 		visiblePending && !pendingHasVisibleStream
-			? t(modelRequestedIds.has(visiblePending.requestId) ? "chat.waitingModel" : "chat.teamLoading")
+			? t(
+					summarizingRequestIds.has(visiblePending.requestId)
+						? "chat.sharedContextSummary"
+						: modelRequestedIds.has(visiblePending.requestId)
+							? "chat.waitingModel"
+							: "chat.teamLoading",
+				)
 			: undefined;
 	const previousFeedItemsRef = useRef<ChatConversationItem[]>([]);
 	const feedItems = useMemo(() => {
@@ -717,6 +740,12 @@ export function useTeamChatModel(
 			pendingRef.current = nextPending;
 			inFlightRequestIds.current.add(requestId);
 			setModelRequestedIds((current) => {
+				if (!current.has(requestId)) return current;
+				const next = new Set(current);
+				next.delete(requestId);
+				return next;
+			});
+			setSummarizingRequestIds((current) => {
 				if (!current.has(requestId)) return current;
 				const next = new Set(current);
 				next.delete(requestId);
@@ -875,6 +904,12 @@ export function useTeamChatModel(
 				if (pendingRef.current?.requestId === requestId) pendingRef.current = undefined;
 				setPending((current) => (current?.requestId === requestId ? undefined : current));
 				setModelRequestedIds((current) => {
+					if (!current.has(requestId)) return current;
+					const next = new Set(current);
+					next.delete(requestId);
+					return next;
+				});
+				setSummarizingRequestIds((current) => {
 					if (!current.has(requestId)) return current;
 					const next = new Set(current);
 					next.delete(requestId);

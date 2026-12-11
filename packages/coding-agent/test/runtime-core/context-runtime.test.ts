@@ -146,6 +146,7 @@ describe("DefaultCodingAgentContextRuntime", () => {
 		]);
 		expect(hooks.runPreCompact).not.toHaveBeenCalled();
 		expect(hooks.runPostCompact).not.toHaveBeenCalled();
+		expect(generateCompaction.mock.calls[0]?.[5]).toEqual({ reasoning: "low" });
 		await bound.releaseTurnBinding?.();
 	});
 
