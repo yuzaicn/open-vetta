@@ -37,9 +37,17 @@ describe("createOfficialWebhookApi", () => {
 		await expect(api.create(input)).resolves.toEqual(endpoint);
 		await expect(api.send("endpoint", { text: "hello" })).resolves.toEqual({ ok: true });
 
-		expect(assertOfficial).toHaveBeenCalledTimes(3);
+		const wecomInput = {
+			kind: "wecom" as const,
+			name: "Ops",
+			webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=example",
+		};
+		await expect(api.create(wecomInput)).resolves.toEqual(endpoint);
+
+		expect(assertOfficial).toHaveBeenCalledTimes(4);
 		expect(webhook.listEndpoints).toHaveBeenCalledWith("capability-session");
 		expect(webhook.createEndpoint).toHaveBeenCalledWith("capability-session", input);
+		expect(webhook.createEndpoint).toHaveBeenCalledWith("capability-session", wecomInput);
 		expect(webhook.sendMessage).toHaveBeenCalledWith("capability-session", "endpoint", { text: "hello" });
 	});
 });

@@ -166,7 +166,14 @@ export function useWebhookSettingsModel(): WebhookSettingsModel {
 		() =>
 			providers.map((p) => ({
 				...p,
-				displayName: p.kind === "feishu" ? t("whFeishu") : p.kind === "dingtalk" ? t("whDingtalk") : p.displayName,
+				displayName:
+					p.kind === "feishu"
+						? t("whFeishu")
+						: p.kind === "dingtalk"
+							? t("whDingtalk")
+							: p.kind === "wecom"
+								? t("whWecom")
+								: p.displayName,
 			})),
 		[providers, t],
 	);
@@ -259,13 +266,15 @@ export function useWebhookSettingsModel(): WebhookSettingsModel {
 		const kindOpts: Pick<WebhookCreateInput, "feishu" | "dingtalk"> =
 			form.kind === "feishu"
 				? { feishu: { mentionAll: form.feishuMentionAll } }
-				: {
-						dingtalk: {
-							mentionAll: form.dingtalkMentionAll,
-							atMobiles: parseMobiles(form.dingtalkAtMobiles),
-							keyword: form.dingtalkKeyword.trim() || undefined,
-						},
-					};
+				: form.kind === "dingtalk"
+					? {
+							dingtalk: {
+								mentionAll: form.dingtalkMentionAll,
+								atMobiles: parseMobiles(form.dingtalkAtMobiles),
+								keyword: form.dingtalkKeyword.trim() || undefined,
+							},
+						}
+					: {};
 
 		setSaving(true);
 		setEditorError(null);
@@ -276,7 +285,7 @@ export function useWebhookSettingsModel(): WebhookSettingsModel {
 					...kindOpts,
 				};
 				if (url) patch.webhookUrl = url;
-				if (form.signSecret !== "") patch.signSecret = form.signSecret;
+				if (form.kind !== "wecom" && form.signSecret !== "") patch.signSecret = form.signSecret;
 				const result = await window.vetta.webhook.update(editingId, patch);
 				if (!result.ok) {
 					setEditorError(result.error ?? t("whSaveFailed"));
@@ -288,7 +297,7 @@ export function useWebhookSettingsModel(): WebhookSettingsModel {
 					kind: form.kind,
 					name,
 					webhookUrl: url,
-					signSecret: form.signSecret.trim() || undefined,
+					signSecret: form.kind === "wecom" ? undefined : form.signSecret.trim() || undefined,
 					enabled: true,
 					...kindOpts,
 				};

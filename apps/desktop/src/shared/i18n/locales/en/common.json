@@ -683,6 +683,7 @@
 			"loadFailed": "Failed to load webhooks",
 			"feishu": "Feishu",
 			"dingtalk": "DingTalk",
+			"wecom": "WeCom",
 			"botSuffix": "bot"
 		},
 		"storage": {

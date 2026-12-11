@@ -101,7 +101,8 @@ function SecretField({ model }: { model: WebhookSettingsModel }): JSX.Element {
 	);
 }
 
-function MentionOptions({ model }: { model: WebhookSettingsModel }): JSX.Element {
+function MentionOptions({ model }: { model: WebhookSettingsModel }): JSX.Element | null {
+	if (model.form.kind === "wecom") return null;
 	if (model.form.kind === "feishu") {
 		return (
 			<div className="flex items-center justify-between rounded-md border border-input bg-secondary px-3 py-2">
@@ -154,9 +155,14 @@ function MentionOptions({ model }: { model: WebhookSettingsModel }): JSX.Element
 }
 
 function webhookUrlPlaceholder(form: WebhookFormState): string {
-	return form.kind === "feishu"
-		? "https://open.feishu.cn/open-apis/bot/v2/hook/xxxx"
-		: "https://oapi.dingtalk.com/robot/send?access_token=xxxx";
+	switch (form.kind) {
+		case "feishu":
+			return "https://open.feishu.cn/open-apis/bot/v2/hook/xxxx";
+		case "dingtalk":
+			return "https://oapi.dingtalk.com/robot/send?access_token=xxxx";
+		case "wecom":
+			return "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxx";
+	}
 }
 
 export function WebhookEditorDialog({ model }: { model: WebhookSettingsModel }): JSX.Element {
@@ -190,7 +196,7 @@ export function WebhookEditorDialog({ model }: { model: WebhookSettingsModel }):
 						placeholder={webhookUrlPlaceholder(model.form)}
 						className="font-mono text-[11px]"
 					/>
-					<SecretField model={model} />
+					{model.form.kind !== "wecom" && <SecretField model={model} />}
 					<MentionOptions model={model} />
 
 					<div className="min-h-[18px] text-[12px]">

@@ -10,6 +10,7 @@ import {
 export const WEBHOOK_KINDS = {
 	FEISHU: "feishu",
 	DINGTALK: "dingtalk",
+	WECOM: "wecom",
 } as const;
 
 export const WEBHOOK_MESSAGE_LEVELS = {
@@ -21,7 +22,11 @@ export const WEBHOOK_MESSAGE_LEVELS = {
 
 const webhookEmptyInputType = Type.Object({}, { additionalProperties: false });
 
-const webhookKindType = Type.Union([Type.Literal(WEBHOOK_KINDS.FEISHU), Type.Literal(WEBHOOK_KINDS.DINGTALK)]);
+const webhookKindType = Type.Union([
+	Type.Literal(WEBHOOK_KINDS.FEISHU),
+	Type.Literal(WEBHOOK_KINDS.DINGTALK),
+	Type.Literal(WEBHOOK_KINDS.WECOM),
+]);
 
 const webhookMessageLevelType = Type.Union([
 	Type.Literal(WEBHOOK_MESSAGE_LEVELS.INFO),
