@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EcosystemPreToolUseEvent } from "@vetta/coding-agent/hooks";
+import type { EcosystemHookEvent } from "@vetta/coding-agent/hooks";
 import type { AgentHostBinding } from "@vetta/host-protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApprovalBroker } from "./approvals.js";
@@ -49,7 +49,9 @@ function makeAgent(root: string, overrides: Partial<AgentHostBinding> = {}): Age
 	};
 }
 
-function makePreToolEvent(hostName: string, toolInput: unknown): EcosystemPreToolUseEvent {
+type PreToolUseEvent = Extract<EcosystemHookEvent, { eventName: "PreToolUse" }>;
+
+function makePreToolEvent(hostName: string, toolInput: unknown): PreToolUseEvent {
 	return {
 		eventName: "PreToolUse",
 		sessionId: "sess-1",
@@ -60,9 +62,8 @@ function makePreToolEvent(hostName: string, toolInput: unknown): EcosystemPreToo
 		permissionMode: "default",
 		tool: {
 			hostName,
-			canonicalName: hostName,
-			source: "builtin",
-			matcherAliases: [hostName],
+			kind: "function",
+			source: { ecosystem: "builtin" },
 		},
 		toolUseId: "tc-1",
 		toolInput,

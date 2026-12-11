@@ -9,6 +9,7 @@ import { type AgentHostBinding, computeSpecHash, generateDeviceKeyPair } from "@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaticPeerAuthAdapter } from "./auth.js";
 import { type DaemonHandle, startHostDaemon } from "./hostd.js";
+import { resolveIpcEndpoint } from "./uds-server.js";
 
 async function freePort(): Promise<number> {
 	const srv = createHttpServer();
@@ -219,7 +220,7 @@ describe("host-daemon control-plane e2e", () => {
 		expect(adminNonce).toHaveLength(64);
 
 		const udsEvents = await new Promise<Array<{ type?: string }>>((resolve, reject) => {
-			const s = connectNet(daemon.config.udsPath);
+			const s = connectNet(resolveIpcEndpoint(daemon.config.udsPath));
 			const frames: Array<{ type?: string }> = [];
 			const rl = createInterface({ input: s });
 			rl.on("line", (line) => {

@@ -73,7 +73,9 @@ describe("host-daemon", () => {
 		const secrets = join(dir, "secrets");
 		const store = new CredentialStore({ secretsDir: secrets });
 		store.put("subkey", "sk-test-value");
-		expect(statSync(join(secrets, "subkey.secret")).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") {
+			expect(statSync(join(secrets, "subkey.secret")).mode & 0o777).toBe(0o600);
+		}
 		expect(store.read("subkey")).toBe("sk-test-value");
 		expect(() => store.put("../escape", "x")).toThrow();
 		expect(store.read("missing")).toBeNull();
@@ -97,7 +99,7 @@ describe("host-daemon", () => {
 		const sealed = new CredentialStore({ secretsDir: encDir, systemdCredentialsDir: sysdMasterDir });
 		expect(sealed.isEnvelopeEncrypted).toBe(true);
 		sealed.put("cred:ops", "sk-live-secret-999");
-		const onDisk = readFileSync(join(encDir, "cred:ops.secret"), "utf8");
+		const onDisk = readFileSync(join(encDir, "cred%3Aops.secret"), "utf8");
 		expect(onDisk.startsWith("v1:gcm:")).toBe(true);
 		expect(onDisk).not.toContain("sk-live-secret-999");
 		expect(sealed.read("cred:ops")).toBe("sk-live-secret-999");

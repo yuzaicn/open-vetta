@@ -61,7 +61,7 @@ describe("Desktop ManagedHostService <-> vetta-hostd", () => {
 	});
 
 	afterEach(async () => {
-		await daemon.close();
+		await daemon?.close();
 		rmSync(dir, { recursive: true, force: true });
 	});
 

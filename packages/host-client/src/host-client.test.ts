@@ -22,7 +22,9 @@ describe("@vetta/host-client", () => {
 		const second = store.ensure("Mac mini");
 		expect(second.privateKeyPem).toBe(first.privateKeyPem);
 		expect(first.fingerprint).toHaveLength(64);
-		expect(statSync(join(dir, "dev-1.key.json")).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") {
+			expect(statSync(join(dir, "dev-1.key.json")).mode & 0o777).toBe(0o600);
+		}
 	});
 
 	it("queues and drains offline revocations", () => {
