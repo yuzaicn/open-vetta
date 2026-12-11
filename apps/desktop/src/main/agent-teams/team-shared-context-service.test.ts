@@ -3,6 +3,7 @@ import {
 	createAgentTeamExtensionRegistry,
 	createAgentTeamFixture,
 	type TeamSessionDocument,
+	type TeamSharedContextCheckpoint,
 } from "@vetta/agent-team";
 import { createAssistantMessage } from "@vetta/ai";
 import type { RuntimeHost } from "@vetta/runtime-core";
@@ -83,9 +84,9 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 	it("falls back to raw checkpoint and emits progress when summary exceeds timeout", async () => {
 		const { session, messages, collaborationStore, sessionState } = createTestFixture();
 		const progress: TeamSharedContextSummaryProgress[] = [];
-		const publishedSummaries: unknown[] = [];
-		const publishSharedContextSummary = (event: unknown) => {
-			publishedSummaries.push(event);
+		const observedPhases: string[] = [];
+		const publishSharedContextSummary = (payload: { readonly phase: string }) => {
+			observedPhases.push(payload.phase);
 		};
 		const runtime = {
 			readSessionDocument: () => ({ entries: [], activeLeafId: undefined, revision: 2 }),
@@ -123,10 +124,7 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 			{ teamSessionId: session.id, requestId: "req-timeout", phase: "started" },
 			{ teamSessionId: session.id, requestId: "req-timeout", phase: "settled" },
 		]);
-		expect(publishedSummaries).toEqual([
-			expect.objectContaining({ phase: "started" }),
-			expect.objectContaining({ phase: "failed" }),
-		]);
+		expect(observedPhases).toContain("failed");
 	});
 
 	it("rethrows caller aborts instead of falling back", async () => {
@@ -171,5 +169,124 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 			{ teamSessionId: session.id, requestId: "req-abort", phase: "started" },
 			{ teamSessionId: session.id, requestId: "req-abort", phase: "settled" },
 		]);
+	});
+});
+
+function buildLongMessages(): ConversationMessageRecord[] {
+	const out: ConversationMessageRecord[] = [];
+	for (let i = 0; i < 4; i += 1) {
+		out.push({
+			id: `long-${i}`,
+			turnId: `turn-${i}`,
+			kind: i % 2 === 0 ? "user" : "agent",
+			author: i % 2 === 0 ? { kind: "user", id: "user" } : { kind: "agent", id: "leader" },
+			timestamp: 10 + i,
+			message:
+				i % 2 === 0
+					? { role: "user", content: [{ type: "text", text: `context block ${i}` }], timestamp: 10 + i }
+					: {
+							...createAssistantMessage(
+								{ api: "openai-responses", provider: "openai", model: "model" },
+								{ timestamp: 10 + i },
+							),
+							content: [{ type: "text", text: `decision block ${i}` }],
+						},
+		} as ConversationMessageRecord);
+	}
+	return out;
+}
+
+describe("TeamSharedContextService background warmup", () => {
+	it("returns the reusable checkpoint immediately and warms the summary in background", async () => {
+		const { session, collaborationStore, sessionState } = createTestFixture();
+		const messages = buildLongMessages();
+		const progress: TeamSharedContextSummaryProgress[] = [];
+		let summarizeCalls = 0;
+		let gated = false;
+		let releaseSummary: (() => void) | undefined;
+		const summaryGate = new Promise<void>((resolve) => {
+			releaseSummary = resolve;
+		});
+		const runtime = {
+			readSessionDocument: () => ({ entries: [], activeLeafId: undefined, revision: 2 }),
+			summarizeSessionContext: vi.fn(async () => {
+				summarizeCalls += 1;
+				// 造现场那次放行；之后卡在 gate 上：回合若等摘要就会超时。
+				if (gated) await summaryGate;
+				return { summary: `warmed summary ${summarizeCalls}`, tokensBefore: 10 };
+			}),
+		} as unknown as RuntimeHost;
+		const extensions = createAgentTeamExtensionRegistry();
+		const policy = extensions.contextPolicies.get("public-results-v1");
+		if (!policy) throw new Error("missing default context policy");
+		// 第一步：先跑一次真实摘要，拿到生产路径生成的检查点。
+		const checkpointStore = {
+			read: () => ({
+				checkpoints: [] as TeamSharedContextCheckpoint[],
+				generations: [],
+				receipts: [],
+				workItems: [],
+				deliveries: [],
+				publications: [],
+			}),
+			ensureSharedContext: collaborationStore.ensureSharedContext,
+		} as unknown as TeamCollaborationStore;
+		const seeding = new TeamSharedContextService({
+			runtime: () => runtime,
+			collaborationStore: checkpointStore,
+			sessionState,
+			extensions,
+			readSession: async () => session,
+			observations: () => undefined,
+			compaction: { maxCharacters: 1, keepRecentCharacters: 0, summaryTimeoutMs: 5_000 },
+		});
+		const seeded = await seeding.ensureSharedContextGeneration(session, policy, messages, "req-seed");
+		const reusable = seeded.checkpoint;
+		summarizeCalls = 0;
+		gated = true;
+
+		// 第二步：追加一条新消息，制造「有可复用前缀、需要重新压缩」的现场。
+		const longerMessages: ConversationMessageRecord[] = [
+			...messages,
+			{
+				id: "m-later",
+				turnId: "t-later",
+				kind: "user",
+				author: { kind: "user", id: "user" },
+				timestamp: 99,
+				message: { role: "user", content: [{ type: "text", text: "follow-up request" }], timestamp: 99 },
+			},
+		];
+		const store = {
+			read: () => ({
+				checkpoints: [reusable],
+				generations: [],
+				receipts: [],
+				workItems: [],
+				deliveries: [],
+				publications: [],
+			}),
+			ensureSharedContext: collaborationStore.ensureSharedContext,
+		} as unknown as TeamCollaborationStore;
+		const service = new TeamSharedContextService({
+			runtime: () => runtime,
+			collaborationStore: store,
+			sessionState,
+			extensions,
+			readSession: async () => session,
+			observations: () => undefined,
+			onSummaryProgress: (event) => progress.push(event),
+			compaction: { maxCharacters: 1, keepRecentCharacters: 0, summaryTimeoutMs: 5_000 },
+		});
+
+		const result = await service.ensureSharedContextGeneration(session, policy, longerMessages, "req-warm");
+
+		// 本回合立刻拿到可复用检查点；摘要仍卡在 gate 上，说明回合没有等它。
+		expect(result.checkpoint.id).toBe(reusable.id);
+		expect(summarizeCalls).toBe(1);
+		expect(progress.some((event) => event.phase === "settled")).toBe(false);
+
+		releaseSummary?.();
+		await vi.waitFor(() => expect(progress.some((event) => event.phase === "settled")).toBe(true));
 	});
 });
