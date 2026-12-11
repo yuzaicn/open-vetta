@@ -84,7 +84,10 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 	it("falls back to raw checkpoint and emits progress when summary exceeds timeout", async () => {
 		const { session, messages, collaborationStore, sessionState } = createTestFixture();
 		const progress: TeamSharedContextSummaryProgress[] = [];
-		const publishSharedContextSummary = vi.fn();
+		const observedPhases: string[] = [];
+		const publishSharedContextSummary = (payload: { readonly phase: string }) => {
+			observedPhases.push(payload.phase);
+		};
 		const runtime = {
 			readSessionDocument: () => ({ entries: [], activeLeafId: undefined, revision: 2 }),
 			summarizeSessionContext: vi.fn(
@@ -121,7 +124,7 @@ describe("TeamSharedContextService summary timeout fallback", () => {
 			{ teamSessionId: session.id, requestId: "req-timeout", phase: "started" },
 			{ teamSessionId: session.id, requestId: "req-timeout", phase: "settled" },
 		]);
-		expect(publishSharedContextSummary).toHaveBeenCalledWith(expect.objectContaining({ phase: "failed" }));
+		expect(observedPhases).toContain("failed");
 	});
 
 	it("rethrows caller aborts instead of falling back", async () => {
