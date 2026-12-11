@@ -3,7 +3,7 @@
  * 用 expectedRevision + hostEpoch 双校验做 CAS：版本不符返回 409 并附主机当前快照，
  * 由用户显式选择拉取或强推，绝不静默覆盖（审计 P1-2）。
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentHostBinding, AgentHostBindingSchema, computeSpecHash } from "@vetta/host-protocol";
 
@@ -34,6 +34,17 @@ export class SpecStore {
 			return { revision: raw.revision, spec: AgentHostBindingSchema.parse(raw.spec) };
 		} catch {
 			return null;
+		}
+	}
+
+	listAll(): SpecEntry[] {
+		try {
+			return readdirSync(this.options.baseDir)
+				.filter((f) => f.endsWith(".spec.json"))
+				.map((f) => this.read(f.replace(/\.spec\.json$/, "")))
+				.filter((entry): entry is SpecEntry => entry !== null);
+		} catch {
+			return [];
 		}
 	}
 

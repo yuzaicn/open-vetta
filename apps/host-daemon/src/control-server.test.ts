@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
+import { connect as connectNet } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { HostControlClient, HostControlError } from "@vetta/host-client";
 import { type AgentHostBinding, computeSpecHash, generateDeviceKeyPair } from "@vetta/host-protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -187,7 +189,60 @@ describe("host-daemon control-plane e2e", () => {
 		await client.decideApproval(pending.approvalId, { decision: "approved" });
 		await expect(pending.promise).resolves.toBe("approved");
 
-		// 6. Revoke device -> immediately blocked with 403 device_revoked
+		// 6. GET /v1/agents, GET /v1/audit/events, admin.sock pair-nonce, and UDS RPC streaming
+		const agentsRes = await client.listAgents();
+		expect(agentsRes.agents.map((a) => a.agentId)).toContain("ops");
+
+		const auditRes = await client.listAuditEvents({ limit: 50 });
+		expect(auditRes.events.some((e) => e.category === "spec_sync")).toBe(true);
+		expect(auditRes.events.some((e) => e.category === "secret_op")).toBe(true);
+
+		const secondKp = generateDeviceKeyPair();
+		const adminNonce = await new Promise<string>((resolve, reject) => {
+			const s = connectNet(daemon.adminSocketPath);
+			let buf = "";
+			s.on("connect", () =>
+				s.write(`${JSON.stringify({ type: "register_nonce", publicKeyPem: secondKp.publicKeyPem })}\n`),
+			);
+			s.on("data", (d) => {
+				buf += d.toString("utf8");
+				const nl = buf.indexOf("\n");
+				if (nl >= 0) {
+					s.end();
+					const res = JSON.parse(buf.slice(0, nl)) as { ok: boolean; nonce?: string };
+					if (res.ok && res.nonce) resolve(res.nonce);
+					else reject(new Error("admin nonce failed"));
+				}
+			});
+			s.on("error", reject);
+		});
+		expect(adminNonce).toHaveLength(64);
+
+		const udsEvents = await new Promise<Array<{ type?: string }>>((resolve, reject) => {
+			const s = connectNet(daemon.config.udsPath);
+			const frames: Array<{ type?: string }> = [];
+			const rl = createInterface({ input: s });
+			rl.on("line", (line) => {
+				const frame = JSON.parse(line) as { type?: string };
+				frames.push(frame);
+				if (frame.type === "agent_end") {
+					s.end();
+					resolve(frames);
+				}
+			});
+			s.on("error", reject);
+			s.on("connect", () => {
+				s.write(`${JSON.stringify({ id: "u1", type: "uds_open", token: daemon.udsToken })}\n`);
+				s.write(
+					`${JSON.stringify({ id: "u2", type: "prompt", agentId: "ops", sessionPath: "im:ops:dm", message: "hi uds" })}\n`,
+				);
+			});
+		});
+		expect(udsEvents.map((f) => f.type)).toEqual(
+			expect.arrayContaining(["response", "agent_start", "message_update", "message_end", "agent_end"]),
+		);
+
+		// 7. Revoke device -> immediately blocked with 403 device_revoked
 		await client.revokeDevice("dev-mac");
 		await expect(client.health()).rejects.toSatisfy(
 			(err: unknown) => err instanceof HostControlError && err.code === "device_revoked",

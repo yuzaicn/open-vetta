@@ -3,10 +3,11 @@
  * 顺序：读配置 → 起凭据/审批/规格/审计/回执 → 创建 RuntimeHost 监管器 → 起 UDS → 起控制面。
  * 任一必需件失败即退出非零，让 systemd 走 RestartSec 退避重试，绝不半可用。
  */
-import { randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { AgentHostBinding, TransportAuthAdapter } from "@vetta/host-protocol";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createNetServer, type Server as NetServer } from "node:net";
+import { dirname, join } from "node:path";
+import type { TransportAuthAdapter } from "@vetta/host-protocol";
 import { computeSpecHash, fingerprintPublicKey, generateDeviceKeyPair } from "@vetta/host-protocol";
 import { AgentRuntimeHost, type AgentRuntimeHostOptions } from "./agent-runtime.js";
 import { ApprovalBroker } from "./approvals.js";
@@ -14,6 +15,7 @@ import { JsonlAuditSink } from "./audit.js";
 import { TailscaleWhoIsAdapter } from "./auth.js";
 import { ControlServer, type DeviceRegistryEntry } from "./control-server.js";
 import { CredentialStore } from "./credentials.js";
+import { ImGatewaySupervisor, type ImGatewaySupervisorOptions } from "./im-supervisor.js";
 import { HostScheduler } from "./scheduler.js";
 import { SpecStore } from "./spec-store.js";
 import { IdempotencyTable } from "./trigger-guards.js";
@@ -60,7 +62,10 @@ export function loadConfig(): HostDaemonConfig {
 export interface DaemonHandle {
 	readonly config: HostDaemonConfig;
 	readonly udsToken: string;
+	readonly adminSocketPath: string;
+	readonly approvalHmacSecret: string;
 	readonly approvals: ApprovalBroker;
+	readonly imSupervisor: ImGatewaySupervisor;
 	readonly registerBootstrapNonce: (publicKeyPem: string) => string;
 	close(): Promise<void>;
 }
@@ -69,6 +74,10 @@ export interface StartHostDaemonOverrides {
 	readonly auth?: TransportAuthAdapter;
 	readonly createRuntime?: AgentRuntimeHostOptions["createRuntime"];
 	readonly authorizedApprovers?: readonly string[];
+	readonly imGatewayBinaryPath?: string;
+	readonly imSpawnImpl?: ImGatewaySupervisorOptions["spawnImpl"];
+	readonly imBackoffMs?: readonly number[];
+	readonly adminSocketPath?: string;
 }
 
 /**
@@ -111,7 +120,10 @@ export async function startHostDaemon(
 	for (const dir of ["", "/secrets", "/agents", "/audit", "/db"]) {
 		mkdirSync(join(config.stateDir, dir), { recursive: true, mode: 0o700 });
 	}
-	const hostPublicKey = ensureHostPublicKey(join(config.stateDir, "host-key.json"));
+	const udsToken = randomBytes(32).toString("hex");
+	const hostKey = ensureHostKeyPair(join(config.stateDir, "host-key.json"));
+	const hostPublicKey = hostKey.publicKeyPem;
+	const approvalHmacSecret = createHash("sha256").update(hostKey.privateKeyPem).update(":approval").digest("hex");
 
 	const credentials = new CredentialStore({
 		secretsDir: join(config.stateDir, "secrets"),
@@ -136,30 +148,30 @@ export async function startHostDaemon(
 	const devices = loadDevices(devicesFile);
 	const saveDevicesNow = () => saveDevices(devicesFile, devices);
 
-	const imGateways = new Map<string, Array<{ bindingId: string; channel: string; status: string }>>();
-	const imGatewayControl = {
-		async start(agent: AgentHostBinding) {
-			imGateways.set(
-				agent.agentId,
-				agent.ingress.imBindings
-					.filter((b) => b.enabled)
-					.map((b) => ({ bindingId: b.bindingId, channel: b.channel, status: "starting" })),
-			);
-		},
-		async stop(agentId: string) {
-			imGateways.delete(agentId);
-		},
-		status(agentId: string) {
-			return imGateways.get(agentId) ?? [];
-		},
-	};
+	const imSupervisor = new ImGatewaySupervisor({
+		hostId: config.hostId,
+		stateDir: config.stateDir,
+		udsPath: config.udsPath,
+		udsToken,
+		binaryPath: overrides.imGatewayBinaryPath,
+		credentials,
+		approvals,
+		audit,
+		approvalHmacSecret,
+		spawnImpl: overrides.imSpawnImpl,
+		backoffMs: overrides.imBackoffMs,
+	});
 
 	const runtimeHost = new AgentRuntimeHost({
 		hostId: config.hostId,
 		credentials,
 		audit,
 		specSource: (agentId) => specs.read(agentId),
-		imGatewayControl,
+		imGatewayControl: {
+			start: (agent) => imSupervisor.start(agent),
+			stop: (agentId) => imSupervisor.stop(agentId),
+			status: (agentId) => imSupervisor.status(agentId),
+		},
 		createRuntime:
 			overrides.createRuntime ??
 			(async (input) => {
@@ -191,37 +203,67 @@ export async function startHostDaemon(
 		if (entry) scheduler.syncAgent(entry.spec);
 	}
 
-	const udsToken = randomBytes(32).toString("hex");
 	const uds = new UdsServer({
 		socketPath: config.udsPath,
 		token: udsToken,
-		isKnownPeerPid: () => true, // V1 由 systemd 保证只有 hostd 子进程可读写该 socket 目录
+		isKnownPeerPid: (pid) => imSupervisor.isKnownPeerPid(pid),
 		onCommand: async (cmd, write) => {
-			// UDS 只转发会话命令；审批裁决不走这里，避免本地通道变成提权捷径。
+			// UDS 只转发会话命令；审批裁决走独立 HMAC + 白名单校验，绝不经 UDS 免验提权。
+			const sessionPath = String(cmd.sessionPath || "im:default");
 			if (cmd.type === "get_state") {
-				write({ id: cmd.id, type: "response", command: "get_state", success: true, data: { isStreaming: false } });
+				write({
+					id: cmd.id,
+					type: "response",
+					command: "get_state",
+					success: true,
+					data: { sessionFile: sessionPath, isStreaming: false },
+				});
 				return;
 			}
 			if (cmd.type === "prompt") {
 				write({ id: cmd.id, type: "response", command: "prompt", success: true });
-				await runtimeHost.submit({
-					protocolVersion: 1,
-					triggerId: `uds-${randomUUID()}`,
-					tenantId: config.tenantId,
-					hostId: config.hostId,
-					agentId: String(cmd.agentId ?? "default"),
-					source: "im",
-					idempotencyKey: `uds:${String(cmd.id)}`,
-					sessionKey: String(cmd.sessionPath ?? "im:default"),
-					actor: { tenantId: config.tenantId, actorKind: "im_peer", actorId: "uds", scopes: ["session:prompt"] },
-					unattended: true,
-					payload: { text: String(cmd.message ?? "") },
-					createdAt: Date.now(),
-				});
+				const agentId = String(cmd.agentId ?? resolveDefaultAgentId(specs));
+				const turnId = `uds-${randomUUID()}`;
+				write({ type: "agent_start" });
+				write({ type: "turn_start" });
+				try {
+					const result = await runtimeHost.submit({
+						protocolVersion: 1,
+						triggerId: turnId,
+						tenantId: config.tenantId,
+						hostId: config.hostId,
+						agentId,
+						source: "im",
+						idempotencyKey: `uds:${String(cmd.id ?? turnId)}`,
+						sessionKey: sessionPath,
+						actor: {
+							tenantId: config.tenantId,
+							actorKind: "im_peer",
+							actorId: "uds",
+							scopes: ["session:prompt"],
+						},
+						unattended: true,
+						payload: { text: String(cmd.message ?? "") },
+						createdAt: Date.now(),
+					});
+					write({
+						type: "message_update",
+						assistantMessageEvent: { type: "text_delta", delta: result.text },
+					});
+					write({
+						type: "message_end",
+						message: { role: "assistant", content: [{ type: "text", text: result.text }] },
+					});
+					write({ type: "turn_end" });
+					write({ type: "agent_end" });
+				} catch (error) {
+					write({ type: "error", error: String(error) });
+					write({ type: "agent_end" });
+				}
 				return;
 			}
 			if (cmd.type === "abort") {
-				await runtimeHost.abortSession(String(cmd.sessionPath ?? ""));
+				await runtimeHost.abortSession(sessionPath);
 				write({ id: cmd.id, type: "response", command: "abort", success: true });
 				return;
 			}
@@ -245,6 +287,9 @@ export async function startHostDaemon(
 		devices,
 		onDevicesChanged: saveDevicesNow,
 		specs,
+		onSpecUpdated: (_agentId, spec) => {
+			scheduler.syncAgent(spec);
+		},
 		credentials,
 		approvals,
 		audit,
@@ -277,23 +322,74 @@ export async function startHostDaemon(
 		},
 	});
 
+	const adminSocketPath = overrides.adminSocketPath ?? join(dirname(config.udsPath), "admin.sock");
+	const adminServer = await startAdminPairingServer(adminSocketPath, (pubKeyPem) => nonces.register(pubKeyPem));
+
 	await uds.listen();
 	await control.listen(config.controlPort, config.controlHost);
 
 	return {
 		config,
 		udsToken,
+		adminSocketPath,
+		approvalHmacSecret,
 		approvals,
+		imSupervisor,
 		registerBootstrapNonce: (publicKeyPem: string) => nonces.register(publicKeyPem),
 		async close() {
 			scheduler.stopAll();
+			await imSupervisor.stopAll();
 			await control.close();
 			await uds.close();
+			await closeNetServer(adminServer, adminSocketPath);
 			await runtimeHost.dispose();
 			approvals.close();
 			receipts.close();
 		},
 	};
+}
+
+/** 0600 本地运维 UDS：供 `vetta-hostd pair-nonce` 经 SSH stdin 注入设备公钥并取回一次性 bootstrapNonce。 */
+async function startAdminPairingServer(
+	socketPath: string,
+	registerNonce: (publicKeyPem: string) => string,
+): Promise<NetServer> {
+	mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
+	rmSync(socketPath, { force: true });
+	const srv = createNetServer((socket) => {
+		let buf = "";
+		socket.on("data", (chunk: Buffer) => {
+			buf += chunk.toString("utf8");
+			const nl = buf.indexOf("\n");
+			if (nl < 0) return;
+			const line = buf.slice(0, nl).trim();
+			buf = buf.slice(nl + 1);
+			try {
+				const req = JSON.parse(line) as { type?: string; publicKeyPem?: string };
+				if (req.type !== "register_nonce" || typeof req.publicKeyPem !== "string") {
+					socket.end(`${JSON.stringify({ ok: false, error: "invalid_request" })}\n`);
+					return;
+				}
+				const nonce = registerNonce(req.publicKeyPem);
+				socket.end(`${JSON.stringify({ ok: true, nonce })}\n`);
+			} catch (error) {
+				socket.end(`${JSON.stringify({ ok: false, error: String(error) })}\n`);
+			}
+		});
+	});
+	await new Promise<void>((resolve) => srv.listen(socketPath, resolve));
+	chmodSync(socketPath, 0o600);
+	return srv;
+}
+
+async function closeNetServer(srv: NetServer, socketPath: string): Promise<void> {
+	await new Promise<void>((resolve) => srv.close(() => resolve()));
+	rmSync(socketPath, { force: true });
+}
+
+function resolveDefaultAgentId(specs: SpecStore): string {
+	const all = specs.listAll();
+	return all[0]?.spec.agentId ?? "default";
 }
 
 function listAgentIds(stateDir: string): string[] {
@@ -306,17 +402,22 @@ function listAgentIds(stateDir: string): string[] {
 	}
 }
 
-function ensureHostPublicKey(keyPath: string): string {
+function ensureHostKeyPair(keyPath: string): { readonly publicKeyPem: string; readonly privateKeyPem: string } {
 	if (existsSync(keyPath)) {
-		const saved = JSON.parse(readFileSync(keyPath, "utf8")) as { publicKeyPem?: string };
-		if (saved.publicKeyPem) return saved.publicKeyPem;
+		const saved = JSON.parse(readFileSync(keyPath, "utf8")) as {
+			publicKeyPem?: string;
+			privateKeyPem?: string;
+		};
+		if (saved.publicKeyPem && saved.privateKeyPem) {
+			return { publicKeyPem: saved.publicKeyPem, privateKeyPem: saved.privateKeyPem };
+		}
 	}
 	const kp = generateDeviceKeyPair();
 	writeFileSync(keyPath, JSON.stringify({ publicKeyPem: kp.publicKeyPem, privateKeyPem: kp.privateKeyPem }), {
 		mode: 0o600,
 	});
 	chmodSync(keyPath, 0o600);
-	return kp.publicKeyPem;
+	return { publicKeyPem: kp.publicKeyPem, privateKeyPem: kp.privateKeyPem };
 }
 
 function loadDevices(path: string): Map<string, DeviceRegistryEntry> {

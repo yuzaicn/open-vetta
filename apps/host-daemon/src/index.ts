@@ -6,6 +6,7 @@ export * from "./control-server.js";
 export * from "./credentials.js";
 export * from "./headless-runtime.js";
 export * from "./hostd.js";
+export * from "./im-supervisor.js";
 export * from "./sandbox.js";
 export * from "./scheduler.js";
 export * from "./spec-store.js";

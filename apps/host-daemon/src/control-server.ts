@@ -40,6 +40,7 @@ export interface ControlServerOptions {
 	readonly devices: Map<string, DeviceRegistryEntry>;
 	readonly onDevicesChanged?: () => void;
 	readonly specs: SpecStore;
+	readonly onSpecUpdated?: (agentId: string, spec: import("@vetta/host-protocol").AgentHostBinding) => void;
 	readonly credentials: CredentialStore;
 	readonly approvals: ApprovalBroker;
 	readonly audit: AuditSink;
@@ -239,6 +240,41 @@ export class ControlServer {
 			return;
 		}
 
+		if (path === "/v1/agents" && method === "GET") {
+			const liveById = new Map(this.options.agentRuntime.health().map((h) => [h.agentId, h]));
+			const stored = this.options.specs.listAll();
+			const ids = new Set<string>([...liveById.keys(), ...stored.map((s) => s.spec.agentId)]);
+			const agents = [...ids].sort().map((agentId) => {
+				const live = liveById.get(agentId);
+				const spec = stored.find((s) => s.spec.agentId === agentId);
+				return {
+					agentId,
+					running: live?.running ?? false,
+					appliedRevision: live?.appliedRevision || spec?.revision || 0,
+					activeTurns: live?.activeTurns ?? 0,
+					imGateways: live?.imGateways ?? [],
+				};
+			});
+			this.sendJson(res, 200, { agents });
+			return;
+		}
+
+		if (path === "/v1/audit/events" && method === "GET") {
+			const limitRaw = Number(url.searchParams.get("limit") ?? 100);
+			const agentId = url.searchParams.get("agentId") ?? undefined;
+			const category = (url.searchParams.get("category") ?? undefined) as
+				| import("@vetta/host-protocol").AuditEvent["category"]
+				| undefined;
+			const events =
+				this.options.audit.readRecent?.({
+					limit: Number.isFinite(limitRaw) ? limitRaw : 100,
+					agentId,
+					category,
+				}) ?? [];
+			this.sendJson(res, 200, { events });
+			return;
+		}
+
 		const specMatch = /^\/v1\/agents\/([^/]+)\/spec$/.exec(path);
 		if (specMatch) {
 			const agentId = decodeURIComponent(specMatch[1]);
@@ -267,6 +303,20 @@ export class ControlServer {
 					});
 					return;
 				}
+				const updated = this.options.specs.read(agentId);
+				if (updated) this.options.onSpecUpdated?.(agentId, updated.spec);
+				this.options.audit.write({
+					schemaVersion: 1,
+					eventId: `aud-${Date.now()}`,
+					ts: Date.now(),
+					hostId: this.options.hostId,
+					agentId,
+					actor: { actorKind: actor.actorKind, actorId: actor.actorId, deviceId: actor.deviceId },
+					category: "spec_sync",
+					action: "put_spec",
+					outcome: "succeeded",
+					summary: `spec rev=${result.revision} applied`,
+				});
 				this.sendJson(res, 200, { revision: result.revision });
 				return;
 			}
