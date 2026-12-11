@@ -3,6 +3,7 @@ import { HostControlClient, HostControlError } from "@vetta/host-client";
 import {
 	type AgentHostBinding,
 	type ApprovalDecideRequest,
+	type AuditEvent,
 	DEFAULT_CONTROL_PORT,
 	DEFAULT_WEBHOOK_PORT,
 	type DeviceRecord,
@@ -12,7 +13,12 @@ import {
 	type TaskReceipt,
 	type TriggerEnvelope,
 } from "@vetta/host-protocol";
-import type { DesktopManagedHostsApi, PairManagedHostInput, ProbeManagedHostResult } from "./ipc-contract.js";
+import type {
+	DesktopManagedHostsApi,
+	ManagedAgentOverview,
+	PairManagedHostInput,
+	ProbeManagedHostResult,
+} from "./ipc-contract.js";
 import type { ManagedHostRecord, ManagedHostStore } from "./managed-host-store.js";
 
 export interface ManagedHostServiceOptions {
@@ -159,6 +165,11 @@ export class ManagedHostService implements DesktopManagedHostsApi {
 		}
 	}
 
+	async listAgents(hostId: string): Promise<ManagedAgentOverview[]> {
+		const res = await this.clientFor(this.requireHost(hostId)).listAgents();
+		return res.agents;
+	}
+
 	getSpec(hostId: string, agentId: string): Promise<{ spec: AgentHostBinding | null; revision: number }> {
 		return this.clientFor(this.requireHost(hostId)).getSpec(agentId);
 	}
@@ -201,5 +212,13 @@ export class ManagedHostService implements DesktopManagedHostsApi {
 
 	async decideApproval(hostId: string, approvalId: string, body: ApprovalDecideRequest): Promise<void> {
 		await this.clientFor(this.requireHost(hostId)).decideApproval(approvalId, body);
+	}
+
+	async listAuditEvents(
+		hostId: string,
+		options?: { readonly limit?: number; readonly agentId?: string; readonly category?: AuditEvent["category"] },
+	): Promise<AuditEvent[]> {
+		const res = await this.clientFor(this.requireHost(hostId)).listAuditEvents(options);
+		return res.events;
 	}
 }

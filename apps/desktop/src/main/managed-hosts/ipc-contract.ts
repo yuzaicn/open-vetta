@@ -1,6 +1,7 @@
 import type {
 	AgentHostBinding,
 	ApprovalDecideRequest,
+	AuditEvent,
 	DeviceRecord,
 	HostHealthResponse,
 	ManagedHost,
@@ -17,6 +18,7 @@ export const MANAGED_HOST_CHANNELS = {
 	PROBE_HOST: "vetta:managed-hosts:probe",
 	LIST_DEVICES: "vetta:managed-hosts:list-devices",
 	REVOKE_DEVICE: "vetta:managed-hosts:revoke-device",
+	LIST_AGENTS: "vetta:managed-hosts:list-agents",
 	GET_SPEC: "vetta:managed-hosts:get-spec",
 	PUT_SPEC: "vetta:managed-hosts:put-spec",
 	PUT_SECRET: "vetta:managed-hosts:put-secret",
@@ -26,6 +28,7 @@ export const MANAGED_HOST_CHANNELS = {
 	ABORT_SESSION: "vetta:managed-hosts:abort-session",
 	LIST_APPROVALS: "vetta:managed-hosts:list-approvals",
 	DECIDE_APPROVAL: "vetta:managed-hosts:decide-approval",
+	LIST_AUDIT_EVENTS: "vetta:managed-hosts:list-audit-events",
 } as const;
 
 export interface PairManagedHostInput {
@@ -46,6 +49,14 @@ export interface ProbeManagedHostResult {
 	readonly flushedRevocations: readonly string[];
 }
 
+export interface ManagedAgentOverview {
+	readonly agentId: string;
+	readonly running: boolean;
+	readonly appliedRevision: number;
+	readonly activeTurns?: number;
+	readonly imGateways?: Array<{ bindingId: string; channel: string; status: string }>;
+}
+
 export interface DesktopManagedHostsApi {
 	listHosts(): Promise<ManagedHost[]>;
 	removeHost(hostId: string): Promise<void>;
@@ -53,6 +64,7 @@ export interface DesktopManagedHostsApi {
 	probeHost(hostId: string): Promise<ProbeManagedHostResult>;
 	listDevices(hostId: string): Promise<DeviceRecord[]>;
 	revokeDevice(hostId: string, deviceId: string): Promise<{ queuedOffline: boolean }>;
+	listAgents(hostId: string): Promise<ManagedAgentOverview[]>;
 	getSpec(hostId: string, agentId: string): Promise<{ spec: AgentHostBinding | null; revision: number }>;
 	putSpec(hostId: string, agentId: string, body: SpecPutRequest): Promise<{ revision: number } | SpecConflictResponse>;
 	putSecret(hostId: string, credentialRef: string, value: string): Promise<void>;
@@ -62,4 +74,8 @@ export interface DesktopManagedHostsApi {
 	abortSession(hostId: string, sessionId: string): Promise<void>;
 	listApprovals(hostId: string, agentId?: string): Promise<Array<Record<string, unknown>>>;
 	decideApproval(hostId: string, approvalId: string, body: ApprovalDecideRequest): Promise<void>;
+	listAuditEvents(
+		hostId: string,
+		options?: { readonly limit?: number; readonly agentId?: string; readonly category?: AuditEvent["category"] },
+	): Promise<AuditEvent[]>;
 }

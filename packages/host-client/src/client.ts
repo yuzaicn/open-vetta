@@ -1,6 +1,8 @@
 import {
 	type AgentHostBinding,
 	type ApprovalDecideRequest,
+	type AuditEvent,
+	AuditEventSchema,
 	type DeviceRecord,
 	type HostHealthResponse,
 	HostHealthResponseSchema,
@@ -119,7 +121,15 @@ export class HostControlClient {
 		await this.request("DELETE", `/v1/host/devices/${encodeURIComponent(deviceId)}`);
 	}
 
-	listAgents(): Promise<{ agents: Array<{ agentId: string; running: boolean; appliedRevision: number }> }> {
+	listAgents(): Promise<{
+		agents: Array<{
+			agentId: string;
+			running: boolean;
+			appliedRevision: number;
+			activeTurns?: number;
+			imGateways?: Array<{ bindingId: string; channel: string; status: string }>;
+		}>;
+	}> {
 		return this.request("GET", "/v1/agents");
 	}
 
@@ -185,6 +195,24 @@ export class HostControlClient {
 
 	async decideApproval(approvalId: string, body: ApprovalDecideRequest): Promise<void> {
 		await this.request("POST", `/v1/approvals/${encodeURIComponent(approvalId)}/decide`, body);
+	}
+
+	async listAuditEvents(options?: {
+		readonly limit?: number;
+		readonly agentId?: string;
+		readonly category?: AuditEvent["category"];
+	}): Promise<{ events: AuditEvent[] }> {
+		const params = new URLSearchParams();
+		if (options?.limit !== undefined) params.set("limit", String(options.limit));
+		if (options?.agentId) params.set("agentId", options.agentId);
+		if (options?.category) params.set("category", options.category);
+		const qs = params.toString();
+		return this.request("GET", `/v1/audit/events${qs ? `?${qs}` : ""}`, undefined, {
+			parse: (v) => {
+				const raw = v as { events?: unknown };
+				return { events: (Array.isArray(raw.events) ? raw.events : []).map((ev) => AuditEventSchema.parse(ev)) };
+			},
+		});
 	}
 
 	async upgrade(body: { version: string; url: string; sha256: string; signatureBase64: string }): Promise<void> {

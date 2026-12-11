@@ -1,7 +1,8 @@
-import type { DeviceRecord, HostHealthResponse, ManagedHost, TaskReceipt } from "@vetta/host-protocol";
+import type { AuditEvent, DeviceRecord, HostHealthResponse, ManagedHost, TaskReceipt } from "@vetta/host-protocol";
 import { useCallback, useEffect, useState } from "react";
+import type { ManagedAgentOverview } from "../../../main/managed-hosts/ipc-contract.js";
 
-type TabId = "agents" | "approvals" | "devices";
+type TabId = "agents" | "approvals" | "devices" | "audit";
 
 interface ApprovalView {
 	readonly approvalId?: string;
@@ -32,9 +33,11 @@ export function ManagedHostsPage() {
 	const [error, setError] = useState<string | null>(null);
 
 	const [health, setHealth] = useState<HostHealthResponse | null>(null);
+	const [agents, setAgents] = useState<ManagedAgentOverview[]>([]);
 	const [epochWarning, setEpochWarning] = useState(false);
 	const [devices, setDevices] = useState<DeviceRecord[]>([]);
 	const [approvals, setApprovals] = useState<ApprovalView[]>([]);
+	const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
 
 	// 配对表单
 	const [showPair, setShowPair] = useState(false);
@@ -49,6 +52,19 @@ export function ManagedHostsPage() {
 	const [promptText, setPromptText] = useState("");
 	const [lastReceipt, setLastReceipt] = useState<TaskReceipt | null>(null);
 	const [sending, setSending] = useState(false);
+
+	// 只写凭据下发（明文提交后即清空）
+	const [secretRef, setSecretRef] = useState("");
+	const [secretValue, setSecretValue] = useState("");
+	const [secretNotice, setSecretNotice] = useState<string | null>(null);
+
+	// Agent 规格 CAS 推送表单
+	const [bindAgentId, setBindAgentId] = useState("");
+	const [bindModelKey, setBindModelKey] = useState("anthropic/claude-sonnet-4-5");
+	const [bindRelayUrl, setBindRelayUrl] = useState("");
+	const [bindSubKeyRef, setBindSubKeyRef] = useState("");
+	const [bindWorkspace, setBindWorkspace] = useState("/srv/agents/ops/workspace");
+	const [bindStatus, setBindStatus] = useState<string | null>(null);
 
 	const selectedHost = hosts.find((h) => h.hostId === selectedHostId) ?? null;
 
@@ -75,12 +91,20 @@ export function ManagedHostsPage() {
 				const probe = await api.probeHost(hostId);
 				setHealth(probe.health);
 				setEpochWarning(probe.epochChanged);
-				setPromptAgentId((prev) => prev || probe.health.agents[0]?.agentId || "");
-				const [devs, apprs] = await Promise.all([api.listDevices(hostId), api.listApprovals(hostId)]);
+				const [agentList, devs, apprs, audits] = await Promise.all([
+					api.listAgents(hostId),
+					api.listDevices(hostId),
+					api.listApprovals(hostId),
+					api.listAuditEvents(hostId, { limit: 100 }),
+				]);
+				setAgents(agentList);
+				setPromptAgentId((prev) => prev || agentList[0]?.agentId || probe.health.agents[0]?.agentId || "");
 				setDevices(devs);
 				setApprovals(apprs as ApprovalView[]);
+				setAuditEvents(audits);
 			} catch (e) {
 				setHealth(null);
+				setAgents([]);
 				setError(String(e));
 			}
 		},
@@ -118,6 +142,84 @@ export function ManagedHostsPage() {
 			setError(String(err));
 		} finally {
 			setPairing(false);
+		}
+	}
+
+	async function handlePutSecret(e: React.FormEvent) {
+		e.preventDefault();
+		if (!api || !selectedHost || !secretRef.trim() || !secretValue.trim()) return;
+		setError(null);
+		setSecretNotice(null);
+		try {
+			await api.putSecret(selectedHost.hostId, secretRef.trim(), secretValue);
+			setSecretNotice(`已加密写入 ${secretRef.trim()}（只写不读，明文已清空）`);
+			setSecretValue("");
+		} catch (err) {
+			setError(String(err));
+		}
+	}
+
+	async function handleBindSpec(e: React.FormEvent) {
+		e.preventDefault();
+		if (!api || !selectedHost || !bindAgentId.trim() || !bindRelayUrl.trim() || !bindSubKeyRef.trim()) return;
+		setError(null);
+		setBindStatus(null);
+		try {
+			const agentId = bindAgentId.trim();
+			const current = await api.getSpec(selectedHost.hostId, agentId);
+			const nextRev = current.revision + 1;
+			const spec = {
+				tenantId: "default",
+				agentId,
+				hostId: selectedHost.hostId,
+				enabled: true,
+				specRevision: nextRev,
+				specHash: `ui-${nextRev}`,
+				workspacePath: bindWorkspace.trim() || `/srv/agents/${agentId}/workspace`,
+				agentDir: `/var/lib/vetta-hostd/agents/${agentId}/agent`,
+				profileSnapshot: {
+					name: agentId,
+					modelKey: bindModelKey.trim(),
+					skillRefs: [],
+					mcpServers: [],
+				},
+				modelAuth: {
+					relayBaseUrl: bindRelayUrl.trim(),
+					subKeyCredentialRef: bindSubKeyRef.trim(),
+					attributionTags: { hostId: selectedHost.hostId, agentId },
+				},
+				execution: {
+					isolation: "sandbox" as const,
+					limits: {
+						memoryMb: 1024,
+						cpuQuotaPercent: 100,
+						pidsLimit: 256,
+						turnTimeoutSec: 900,
+						networkMode: "none" as const,
+					},
+				},
+				approvalPolicy: {
+					unattendedMode: "async_approval" as const,
+					approvalTimeoutSec: 900,
+					authorizedApprovers: [],
+					tier1Patterns: [],
+					tier2DenyPatterns: [],
+				},
+				ingress: current.spec?.ingress ?? { imBindings: [], schedules: [], inboundWebhooks: [] },
+			};
+			const res = await api.putSpec(selectedHost.hostId, agentId, {
+				expectedRevision: current.revision,
+				hostEpoch: health?.hostEpoch ?? selectedHost.hostEpoch,
+				spec,
+			});
+			if ("error" in res) {
+				setBindStatus(`同步冲突（${res.error}），远端当前 revision=${res.currentRevision}，已阻止覆盖。`);
+				return;
+			}
+			setBindStatus(`规格已推送（revision=${res.revision}）`);
+			await refreshSelected(selectedHost.hostId);
+		} catch (err) {
+			setError(String(err));
 		}
 	}
 
@@ -193,7 +295,10 @@ export function ManagedHostsPage() {
 			)}
 
 			{showPair && (
-				<form onSubmit={handlePairSubmit} className="grid grid-cols-1 gap-3 border-b border-border bg-muted/30 px-5 py-4 md:grid-cols-4">
+				<form
+					onSubmit={handlePairSubmit}
+					className="grid grid-cols-1 gap-3 border-b border-border bg-muted/30 px-5 py-4 md:grid-cols-4"
+				>
 					<label className="flex flex-col gap-1 text-xs">
 						<span>主机名称</span>
 						<input
@@ -219,7 +324,7 @@ export function ManagedHostsPage() {
 							required
 							value={pairNonce}
 							onChange={(e) => setPairNonce(e.target.value)}
-							placeholder="经 SSH stdin 注入后取得"
+							placeholder="经 vetta-hostd pair-nonce 注入后取得"
 							className="rounded border border-border bg-background px-2.5 py-1.5 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
 						/>
 					</label>
@@ -248,7 +353,9 @@ export function ManagedHostsPage() {
 					{loading ? (
 						<p className="px-2 py-4 text-xs text-muted-foreground">正在读取托管主机...</p>
 					) : hosts.length === 0 ? (
-						<p className="px-2 py-4 text-xs text-muted-foreground">尚无已配对主机。先在主机运行 install.sh，再点右上角「配对新主机」。</p>
+						<p className="px-2 py-4 text-xs text-muted-foreground">
+							尚无已配对主机。先在主机运行 install.sh，再点右上角「配对新主机」。
+						</p>
 					) : (
 						<ul className="space-y-1.5">
 							{hosts.map((host) => {
@@ -281,14 +388,15 @@ export function ManagedHostsPage() {
 
 				<main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-5">
 					{!selectedHost ? (
-						<p className="text-xs text-muted-foreground">在左侧选择一台主机以查看智能体、审批队列与已配对设备。</p>
+						<p className="text-xs text-muted-foreground">在左侧选择一台主机以查看智能体、审批队列、设备与审计日志。</p>
 					) : (
 						<>
 							<div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
 								<div>
 									<h2 className="text-sm font-semibold">{selectedHost.label}</h2>
 									<p className="font-mono text-[11px] text-muted-foreground">
-										hostId={selectedHost.hostId} · epoch={selectedHost.hostEpoch.slice(0, 8)} · v{selectedHost.daemonVersion}
+										hostId={selectedHost.hostId} · epoch={selectedHost.hostEpoch.slice(0, 8)} · v
+										{selectedHost.daemonVersion}
 									</p>
 								</div>
 								<div className="flex items-center gap-2">
@@ -321,9 +429,10 @@ export function ManagedHostsPage() {
 							<nav className="mb-4 flex gap-2 border-b border-border pb-2" aria-label="主机管理页签">
 								{(
 									[
-										["agents", "智能体与派单"],
+										["agents", `智能体与派单 (${agents.length})`],
 										["approvals", `审批队列 (${approvals.filter((a) => a.status === "pending").length})`],
 										["devices", `设备与安全 (${devices.length})`],
+										["audit", `审计日志 (${auditEvents.length})`],
 									] as const
 								).map(([id, label]) => (
 									<button
@@ -342,12 +451,12 @@ export function ManagedHostsPage() {
 							{tab === "agents" && (
 								<div className="space-y-4">
 									<section>
-										<h3 className="mb-2 text-xs font-medium text-muted-foreground">运行中的智能体</h3>
-										{!health || health.agents.length === 0 ? (
-											<p className="text-xs text-muted-foreground">该主机尚无已上报的智能体。</p>
+										<h3 className="mb-2 text-xs font-medium text-muted-foreground">主机上的智能体</h3>
+										{agents.length === 0 ? (
+											<p className="text-xs text-muted-foreground">该主机尚无已配置的智能体，可在下方推送规格并写入子 Key。</p>
 										) : (
 											<div className="space-y-2">
-												{health.agents.map((ag) => (
+												{agents.map((ag) => (
 													<div
 														key={ag.agentId}
 														className="flex items-center justify-between rounded border border-border px-3 py-2 text-xs"
@@ -355,7 +464,10 @@ export function ManagedHostsPage() {
 														<div>
 															<span className="font-medium">{ag.agentId}</span>
 															<span className="ml-2 text-muted-foreground">
-																{ag.running ? "运行中" : "已停止"} · rev {ag.appliedRevision} · 活跃回合 {ag.activeTurns}
+																{ag.running ? "运行中" : "已停止"} · rev {ag.appliedRevision} · 活跃回合 {ag.activeTurns ?? 0}
+																{ag.imGateways && ag.imGateways.length > 0
+																	? ` · IM ${ag.imGateways.map((g) => `${g.channel}:${g.status}`).join(", ")}`
+																	: ""}
 															</span>
 														</div>
 														<div className="flex gap-1.5">
@@ -382,6 +494,83 @@ export function ManagedHostsPage() {
 											</div>
 										)}
 									</section>
+
+									<form onSubmit={handleBindSpec} className="space-y-2 rounded border border-border p-3">
+										<h3 className="text-xs font-medium">绑定 / 同步智能体规格（CAS）</h3>
+										<div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+											<input
+												required
+												value={bindAgentId}
+												onChange={(e) => setBindAgentId(e.target.value)}
+												placeholder="agentId（如 ops）"
+												className="rounded border border-border bg-background px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-ring"
+											/>
+											<input
+												required
+												value={bindModelKey}
+												onChange={(e) => setBindModelKey(e.target.value)}
+												placeholder="provider/model"
+												className="rounded border border-border bg-background px-2.5 py-1.5 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
+											/>
+											<input
+												required
+												value={bindSubKeyRef}
+												onChange={(e) => setBindSubKeyRef(e.target.value)}
+												placeholder="子 Key 引用（如 cred:ops）"
+												className="rounded border border-border bg-background px-2.5 py-1.5 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
+											/>
+											<input
+												required
+												value={bindRelayUrl}
+												onChange={(e) => setBindRelayUrl(e.target.value)}
+												placeholder="AI 中转站 URL（https://.../v1）"
+												className="rounded border border-border bg-background px-2.5 py-1.5 text-xs font-mono md:col-span-2 focus-visible:outline-2 focus-visible:outline-ring"
+											/>
+											<input
+												value={bindWorkspace}
+												onChange={(e) => setBindWorkspace(e.target.value)}
+												placeholder="工作目录"
+												className="rounded border border-border bg-background px-2.5 py-1.5 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
+											/>
+										</div>
+										<div className="flex items-center justify-between gap-2">
+											<span className="text-[11px] text-muted-foreground">{bindStatus ?? "默认加固 bwrap 无网络隔离"}</span>
+											<button
+												type="submit"
+												className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-ring"
+											>
+												推送规格
+											</button>
+										</div>
+									</form>
+
+									<form onSubmit={handlePutSecret} className="space-y-2 rounded border border-border p-3">
+										<h3 className="text-xs font-medium">下发凭据（只写不读）</h3>
+										<div className="flex flex-wrap gap-2">
+											<input
+												required
+												value={secretRef}
+												onChange={(e) => setSecretRef(e.target.value)}
+												placeholder="credentialRef（如 cred:ops 或 im:feishu）"
+												className="w-56 rounded border border-border bg-background px-2.5 py-1.5 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
+											/>
+											<input
+												required
+												type="password"
+												value={secretValue}
+												onChange={(e) => setSecretValue(e.target.value)}
+												placeholder="虚拟子 Key 或 IM 凭据 JSON"
+												className="min-w-48 flex-1 rounded border border-border bg-background px-2.5 py-1.5 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
+											/>
+											<button
+												type="submit"
+												className="rounded border border-border px-3 py-1.5 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+											>
+												加密写入主机
+											</button>
+										</div>
+										{secretNotice && <p className="text-[11px] text-muted-foreground">{secretNotice}</p>}
+									</form>
 
 									<form onSubmit={handleDispatch} className="space-y-2 rounded border border-border p-3">
 										<h3 className="text-xs font-medium">向远端智能体派单</h3>
@@ -442,7 +631,9 @@ export function ManagedHostsPage() {
 															<button
 																type="button"
 																onClick={async () => {
-																	await api.decideApproval(selectedHost.hostId, item.approvalId!, { decision: "approved" });
+																	await api.decideApproval(selectedHost.hostId, item.approvalId!, {
+																		decision: "approved",
+																	});
 																	await refreshSelected(selectedHost.hostId);
 																}}
 																className="rounded bg-primary px-2.5 py-1 text-xs text-primary-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -452,7 +643,9 @@ export function ManagedHostsPage() {
 															<button
 																type="button"
 																onClick={async () => {
-																	await api.decideApproval(selectedHost.hostId, item.approvalId!, { decision: "denied" });
+																	await api.decideApproval(selectedHost.hostId, item.approvalId!, {
+																		decision: "denied",
+																	});
 																	await refreshSelected(selectedHost.hostId);
 																}}
 																className="rounded border border-destructive/40 px-2.5 py-1 text-xs text-destructive focus-visible:outline-2 focus-visible:outline-ring"
@@ -500,6 +693,33 @@ export function ManagedHostsPage() {
 												)}
 											</div>
 										))
+									)}
+								</div>
+							)}
+
+							{tab === "audit" && (
+								<div className="space-y-2">
+									{auditEvents.length === 0 ? (
+										<p className="text-xs text-muted-foreground">暂无审计记录。</p>
+									) : (
+										<ul className="space-y-1.5">
+											{auditEvents.map((ev) => (
+												<li key={ev.eventId} className="rounded border border-border px-3 py-2 text-xs">
+													<div className="flex items-center justify-between gap-2">
+														<span className="font-mono font-medium">
+															[{ev.category}] {ev.action} · {ev.outcome}
+														</span>
+														<span className="font-mono text-[11px] text-muted-foreground">
+															{new Date(ev.ts).toLocaleString()}
+														</span>
+													</div>
+													<div className="mt-0.5 text-[11px] text-muted-foreground">
+														{ev.actor.actorKind}:{ev.actor.actorId}
+														{ev.agentId ? ` · agent=${ev.agentId}` : ""} · {ev.summary}
+													</div>
+												</li>
+											))}
+										</ul>
 									)}
 								</div>
 							)}

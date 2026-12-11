@@ -157,5 +157,11 @@ describe("Desktop ManagedHostService <-> vetta-hostd", () => {
 		store.getDeviceKeyStore().enqueueRevocation("stale-device-404");
 		const afterFlush = await service.probeHost(host.hostId);
 		expect(afterFlush.flushedRevocations).toEqual(["stale-device-404"]);
+
+		const listedAgents = await service.listAgents(host.hostId);
+		expect(listedAgents.map((a) => a.agentId)).toContain("ops");
+		const audits = await service.listAuditEvents(host.hostId, { limit: 50 });
+		expect(audits.some((e) => e.category === "spec_sync")).toBe(true);
+		expect(audits.some((e) => e.category === "approval")).toBe(true);
 	});
 });

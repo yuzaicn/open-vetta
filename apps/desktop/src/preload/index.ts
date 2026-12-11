@@ -73,6 +73,7 @@ const rawApi: Omit<DesktopApi, "hostAccess"> = {
 		probeHost: (hostId) => ipcRenderer.invoke(MANAGED_HOST_CHANNELS.PROBE_HOST, hostId),
 		listDevices: (hostId) => ipcRenderer.invoke(MANAGED_HOST_CHANNELS.LIST_DEVICES, hostId),
 		revokeDevice: (hostId, deviceId) => ipcRenderer.invoke(MANAGED_HOST_CHANNELS.REVOKE_DEVICE, hostId, deviceId),
+		listAgents: (hostId) => ipcRenderer.invoke(MANAGED_HOST_CHANNELS.LIST_AGENTS, hostId),
 		getSpec: (hostId, agentId) => ipcRenderer.invoke(MANAGED_HOST_CHANNELS.GET_SPEC, hostId, agentId),
 		putSpec: (hostId, agentId, body) => ipcRenderer.invoke(MANAGED_HOST_CHANNELS.PUT_SPEC, hostId, agentId, body),
 		putSecret: (hostId, credentialRef, value) =>
@@ -86,6 +87,8 @@ const rawApi: Omit<DesktopApi, "hostAccess"> = {
 		listApprovals: (hostId, agentId) => ipcRenderer.invoke(MANAGED_HOST_CHANNELS.LIST_APPROVALS, hostId, agentId),
 		decideApproval: (hostId, approvalId, body) =>
 			ipcRenderer.invoke(MANAGED_HOST_CHANNELS.DECIDE_APPROVAL, hostId, approvalId, body),
+		listAuditEvents: (hostId, options) =>
+			ipcRenderer.invoke(MANAGED_HOST_CHANNELS.LIST_AUDIT_EVENTS, hostId, options),
 	},
 	...createStorageApi(ipcRenderer),
 	...createTerminalApi(ipcRenderer),

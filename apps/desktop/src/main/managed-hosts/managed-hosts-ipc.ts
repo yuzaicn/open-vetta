@@ -1,5 +1,5 @@
 import { getVettaHomePath } from "@vetta/action-rpc";
-import type { ApprovalDecideRequest, SpecPutRequest, TriggerEnvelope } from "@vetta/host-protocol";
+import type { ApprovalDecideRequest, AuditEvent, SpecPutRequest, TriggerEnvelope } from "@vetta/host-protocol";
 import { ipcMain } from "electron";
 import { MANAGED_HOST_CHANNELS, type PairManagedHostInput } from "./ipc-contract.js";
 import { ManagedHostService } from "./managed-host-service.js";
@@ -25,6 +25,7 @@ export function registerManagedHostsIpc(): () => void {
 	ipcMain.handle(MANAGED_HOST_CHANNELS.REVOKE_DEVICE, (_e, hostId: string, deviceId: string) =>
 		service.revokeDevice(hostId, deviceId),
 	);
+	ipcMain.handle(MANAGED_HOST_CHANNELS.LIST_AGENTS, (_e, hostId: string) => service.listAgents(hostId));
 	ipcMain.handle(MANAGED_HOST_CHANNELS.GET_SPEC, (_e, hostId: string, agentId: string) =>
 		service.getSpec(hostId, agentId),
 	);
@@ -55,6 +56,14 @@ export function registerManagedHostsIpc(): () => void {
 		MANAGED_HOST_CHANNELS.DECIDE_APPROVAL,
 		(_e, hostId: string, approvalId: string, body: ApprovalDecideRequest) =>
 			service.decideApproval(hostId, approvalId, body),
+	);
+	ipcMain.handle(
+		MANAGED_HOST_CHANNELS.LIST_AUDIT_EVENTS,
+		(
+			_e,
+			hostId: string,
+			options?: { readonly limit?: number; readonly agentId?: string; readonly category?: AuditEvent["category"] },
+		) => service.listAuditEvents(hostId, options),
 	);
 
 	return () => {
