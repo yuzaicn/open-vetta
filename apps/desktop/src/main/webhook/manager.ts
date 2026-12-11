@@ -106,7 +106,7 @@ export class WebhookManager {
 		}
 		this.credentials[id] = {
 			webhookUrl: trimmedUrl,
-			signSecret: input.signSecret?.trim() || undefined,
+			signSecret: input.kind === "wecom" ? undefined : input.signSecret?.trim() || undefined,
 		};
 		this.endpoints.push(endpoint);
 		this.persist();
@@ -146,8 +146,8 @@ export class WebhookManager {
 			nextCred.webhookUrl = trimmedUrl;
 		}
 		if (patch.signSecret !== undefined) {
-			// Empty string clears the secret; undefined leaves it.
-			nextCred.signSecret = patch.signSecret.trim() || undefined;
+			// Empty string clears the secret; undefined leaves it. WeCom does not use signing secrets.
+			nextCred.signSecret = prev.kind === "wecom" ? undefined : patch.signSecret.trim() || undefined;
 		}
 
 		this.endpoints[idx] = next;

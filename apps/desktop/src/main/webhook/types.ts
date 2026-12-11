@@ -5,9 +5,9 @@
  * file only declares what the renderer is allowed to see.
  */
 
-export type WebhookKind = "feishu" | "dingtalk";
+export type WebhookKind = "feishu" | "dingtalk" | "wecom";
 
-export const WEBHOOK_KINDS: readonly WebhookKind[] = ["feishu", "dingtalk"] as const;
+export const WEBHOOK_KINDS: readonly WebhookKind[] = ["feishu", "dingtalk", "wecom"] as const;
 
 export interface WebhookEndpointPublic {
 	id: string;

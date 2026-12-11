@@ -40,7 +40,7 @@ const manageSchema: PluginJsonSchema = {
 		{
 			properties: {
 				operation: { const: "create" },
-				kind: { enum: ["feishu", "dingtalk"] },
+				kind: { enum: ["feishu", "dingtalk", "wecom"] },
 				name: { type: "string", minLength: 1 },
 				webhookUrl: { type: "string", minLength: 1 },
 				signSecret: { type: "string" },

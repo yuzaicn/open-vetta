@@ -37,6 +37,21 @@ describe("webhook domain capabilities", () => {
 				webhookUrl: "https://open.feishu.cn/open-apis/bot/v2/hook/example",
 			},
 		});
+		expect(
+			DOMAIN_WEBHOOK_CAPABILITIES.CREATE_ENDPOINT.parseInput({
+				data: {
+					kind: WEBHOOK_KINDS.WECOM,
+					name: "ops",
+					webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=example",
+				},
+			}),
+		).toEqual({
+			data: {
+				kind: WEBHOOK_KINDS.WECOM,
+				name: "ops",
+				webhookUrl: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=example",
+			},
+		});
 		const update = DOMAIN_WEBHOOK_CAPABILITIES.UPDATE_ENDPOINT.parseInput({
 			id: "endpoint",
 			data: { name: undefined, signSecret: "" },
@@ -115,7 +130,11 @@ describe("webhook domain capabilities", () => {
 					required: ["kind", "name", "webhookUrl"],
 					properties: {
 						kind: {
-							anyOf: [{ const: WEBHOOK_KINDS.FEISHU }, { const: WEBHOOK_KINDS.DINGTALK }],
+							anyOf: [
+								{ const: WEBHOOK_KINDS.FEISHU },
+								{ const: WEBHOOK_KINDS.DINGTALK },
+								{ const: WEBHOOK_KINDS.WECOM },
+							],
 						},
 					},
 				},

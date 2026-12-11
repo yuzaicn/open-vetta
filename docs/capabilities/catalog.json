@@ -14318,6 +14318,10 @@
                 {
                   "const": "dingtalk",
                   "type": "string"
+                },
+                {
+                  "const": "wecom",
+                  "type": "string"
                 }
               ]
             },
@@ -14399,6 +14403,10 @@
                 {
                   "const": "dingtalk",
                   "type": "string"
+                },
+                {
+                  "const": "wecom",
+                  "type": "string"
                 }
               ]
             },
@@ -14439,6 +14447,10 @@
                   },
                   {
                     "const": "dingtalk",
+                    "type": "string"
+                  },
+                  {
+                    "const": "wecom",
                     "type": "string"
                   }
                 ]
@@ -14512,6 +14524,10 @@
               },
               {
                 "const": "dingtalk",
+                "type": "string"
+              },
+              {
+                "const": "wecom",
                 "type": "string"
               }
             ]
@@ -14655,6 +14671,10 @@
               {
                 "const": "dingtalk",
                 "type": "string"
+              },
+              {
+                "const": "wecom",
+                "type": "string"
               }
             ]
           },
@@ -14771,6 +14791,10 @@
               },
               {
                 "const": "dingtalk",
+                "type": "string"
+              },
+              {
+                "const": "wecom",
                 "type": "string"
               }
             ]

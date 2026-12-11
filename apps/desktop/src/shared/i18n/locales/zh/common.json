@@ -683,6 +683,7 @@
 			"loadFailed": "加载 Webhook 列表失败",
 			"feishu": "飞书",
 			"dingtalk": "钉钉",
+			"wecom": "企业微信",
 			"botSuffix": "机器人"
 		},
 		"storage": {
