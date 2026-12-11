@@ -44,8 +44,9 @@ Desktop 见到 epoch 变化会强制二次确认，不会静默覆盖远端配�
 
 ## 接入清单
 
-`src/headless-runtime.ts` 已接入 `@vetta/coding-agent/host-services`（`createCodingAgentHostWithServices`）：
+`src/headless-runtime.ts` 与 `src/tool-guard.ts` 已完成生产安全闭环接线：
 
 1. 密钥仅经内存态 `AuthStorage` 闭包注入并清 `VETTA_SUBKEY`，不落明文 `auth.json` 与 `models.json`。
-2. 按 `sessionKey` 串行化单写者队列，并支持 `AbortSignal` 与 `abort()` 急停。
-3. 剩余真机待办：真实 systemd Linux 主机上实测 `LoadCredentialEncrypted`、`ProtectProc=invisible`、开机自启与 `runInHardenedSandbox` 绑定生产工具执行。
+2. `createHardenedBashTool` 以同名自定义 `bash` 覆盖内置 `bash` 并禁用 `shell`，Linux 强制走 `runInHardenedSandbox`（默认 `--unshare-net`、清 env、遮蔽 hostd 状态与邻 Agent 目录、`AbortSignal` 强杀进程组、输出 `redactSecrets` 脱敏）。
+3. `createHostToolGuardHookFactory` 经 `PreToolUse` 钩子强检触发源降权、`TurnBudget`、Tier 2 硬拦截与 Tier 1 `ApprovalBroker` 异步审批（绑定 `AbortSignal` 供 `/stop` 即时解阻）。
+4. 剩余真机待办：真实特权 systemd + Tailscale Linux 主机上实测 `sudo bash install.sh`（AppArmor `bwrap --unshare-net`、`LoadCredentialEncrypted`、`ProtectProc=invisible`、跨机 `WhoIs` 与真外网 IM 长连接）。
