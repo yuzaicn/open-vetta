@@ -41,24 +41,28 @@ describe("wecomProvider.validateUrl", () => {
 
 describe("wecomProvider.send", () => {
 	it("returns validation error without calling fetch when URL is invalid", async () => {
-		const fetchMock = vi.fn();
-		vi.stubGlobal("fetch", fetchMock);
+		const requests: Array<{ url: string; init?: RequestInit }> = [];
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			requests.push({ url, init });
+			return new Response(JSON.stringify({ errcode: 0, errmsg: "ok" }), { status: 200 });
+		});
 
 		const result = await wecomProvider.send(BASE_PUBLIC, { webhookUrl: "https://example.com/hook" }, { text: "hi" });
 
 		expect(result.ok).toBe(false);
 		expect(result.error).toBeTruthy();
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(requests).toHaveLength(0);
 	});
 
 	it("sends markdown payload with title and level prefix", async () => {
-		const fetchMock = vi.fn().mockResolvedValue(
-			new Response(JSON.stringify({ errcode: 0, errmsg: "ok" }), {
+		const requests: Array<{ url: string; init?: RequestInit }> = [];
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			requests.push({ url, init });
+			return new Response(JSON.stringify({ errcode: 0, errmsg: "ok" }), {
 				status: 200,
 				headers: { "Content-Type": "application/json" },
-			}),
-		);
-		vi.stubGlobal("fetch", fetchMock);
+			});
+		});
 
 		const result = await wecomProvider.send(BASE_PUBLIC, BASE_SECRET, {
 			title: "构建完成",
@@ -67,11 +71,11 @@ describe("wecomProvider.send", () => {
 		});
 
 		expect(result).toEqual({ ok: true });
-		expect(fetchMock).toHaveBeenCalledTimes(1);
-		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+		expect(requests).toHaveLength(1);
+		const [{ url, init }] = requests;
 		expect(url).toBe(VALID_URL);
-		expect(init.method).toBe("POST");
-		const body = JSON.parse(String(init.body)) as { msgtype: string; markdown: { content: string } };
+		expect(init?.method).toBe("POST");
+		const body = JSON.parse(String(init?.body)) as { msgtype: string; markdown: { content: string } };
 		expect(body).toEqual({
 			msgtype: "markdown",
 			markdown: {
