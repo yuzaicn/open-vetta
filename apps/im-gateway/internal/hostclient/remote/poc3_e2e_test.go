@@ -68,13 +68,6 @@ func (t *captureTransport) ShowTyping(context.Context, string) error { return ni
 func (t *captureTransport) SendAttachment(context.Context, string, transport.OutboundAttachment) (string, error) {
 	return "att-1", nil
 }
-func (t *captureTransport) messages() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	out := make([]string, len(t.sent))
-	copy(out, t.sent)
-	return out
-}
 
 type hostdStatus struct {
 	SessionID         string           `json:"sessionId"`
