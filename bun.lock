@@ -241,6 +241,7 @@
         "vetta-hostd": "dist/main.js",
       },
       "dependencies": {
+        "@sinclair/typebox": "^0.34.41",
         "@vetta/coding-agent": "workspace:*",
         "@vetta/host-protocol": "workspace:*",
         "croner": "^8.1.2",
