@@ -7,6 +7,7 @@ import type {
 } from "../types.js";
 import { dingtalkProvider } from "./dingtalk.js";
 import { feishuProvider } from "./feishu.js";
+import { wecomProvider } from "./wecom.js";
 
 /**
  * Contract every webhook provider must implement. Adding a new channel
@@ -25,6 +26,7 @@ export interface WebhookProvider {
 export const WEBHOOK_PROVIDERS: Record<WebhookKind, WebhookProvider> = {
 	feishu: feishuProvider,
 	dingtalk: dingtalkProvider,
+	wecom: wecomProvider,
 };
 
 export function getProvider(kind: WebhookKind): WebhookProvider {

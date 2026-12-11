@@ -2,7 +2,7 @@
 // Webhook
 // =============================================================================
 
-export type WebhookKind = "feishu" | "dingtalk";
+export type WebhookKind = "feishu" | "dingtalk" | "wecom";
 
 export interface WebhookEndpointPublic {
 	id: string;

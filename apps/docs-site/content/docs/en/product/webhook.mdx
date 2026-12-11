@@ -1,9 +1,9 @@
 ---
 title: Configure message notifications
-description: Add a Feishu or DingTalk webhook in Settings so batch tasks and automations can push notifications.
+description: Add a Feishu, DingTalk, or WeCom webhook in Settings so batch tasks and automations can push notifications.
 ---
 
-Open **Settings → Webhook**. It pushes the results of batch tasks and automations to group bots, usually **Feishu / DingTalk**. Credentials are stored on this machine (`~/.vetta/desktop-app/webhook-credentials.json`).
+Open **Settings → Webhook**. It pushes the results of batch tasks and automations to group bots (**Feishu / DingTalk / WeCom**). Credentials are stored on this machine (`~/.vetta/desktop-app/webhook-credentials.json`).
 
 ## Add a channel
 
@@ -11,11 +11,11 @@ Click **Add Webhook** in the channel list. Typical fields:
 
 | Field | Description |
 | --- | --- |
-| Channel type | Feishu, DingTalk, and so on (the client's options are authoritative) |
+| Channel type | Feishu, DingTalk, or WeCom (the client's options are authoritative) |
 | Name | The name shown in the list |
 | Webhook URL | The bot's webhook address |
-| Signing Secret | Optional; fill it in when the bot uses signed requests |
-| @ options | Such as @All; DingTalk may also offer @ by phone number or keywords (follow the form) |
+| Signing Secret | Optional; fill it in for Feishu/DingTalk signed bots (not used by WeCom) |
+| @ options | Feishu/DingTalk support @All, @ by phone number, or keywords; WeCom sends Markdown messages only |
 
 After saving you can enable or disable, **Edit**, **Delete**, and **Send test message** to verify it.
 

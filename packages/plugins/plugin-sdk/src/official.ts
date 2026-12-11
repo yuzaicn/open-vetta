@@ -91,7 +91,7 @@ export interface PluginOfficialUpdaterState {
 	error?: string;
 }
 
-export type PluginOfficialWebhookKind = "feishu" | "dingtalk";
+export type PluginOfficialWebhookKind = "feishu" | "dingtalk" | "wecom";
 
 export interface PluginOfficialWebhookEndpoint {
 	id: string;

@@ -6,7 +6,7 @@ import { useManageApprovalFrame } from "../useManageApprovalShell";
 
 interface InputData {
 	operation: "create";
-	kind: "feishu" | "dingtalk";
+	kind: "feishu" | "dingtalk" | "wecom";
 	name?: string;
 	webhookUrl: string;
 	signSecret?: string;
@@ -55,7 +55,7 @@ function Content({ approval }: { approval: ActiveActionApproval }): JSX.Element 
 					webhookUrl: webhookUrl.trim(),
 					approvalUi: input.approvalUi ?? "webhook.create",
 					...(name.trim() ? { name: name.trim() } : {}),
-					...(signSecret ? { signSecret } : {}),
+					...(input.kind !== "wecom" && signSecret ? { signSecret } : {}),
 					...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
 				});
 			}}
@@ -65,7 +65,13 @@ function Content({ approval }: { approval: ActiveActionApproval }): JSX.Element 
 				<>
 					<ApprovalTargetCard
 						icon="icon-[mdi--webhook]"
-						title={input.kind === "dingtalk" ? t("manageApproval.webhook.dingtalk") : t("manageApproval.webhook.feishu")}
+						title={
+							input.kind === "dingtalk"
+								? t("manageApproval.webhook.dingtalk")
+								: input.kind === "wecom"
+									? t("manageApproval.webhook.wecom")
+									: t("manageApproval.webhook.feishu")
+						}
 						subtitle={t("manageApproval.fields.kind")}
 					/>
 					<ApprovalFormField id="webhook-create-name" label={t("manageApproval.fields.name")}>
@@ -74,9 +80,11 @@ function Content({ approval }: { approval: ActiveActionApproval }): JSX.Element 
 					<ApprovalFormField id="webhook-create-url" label={t("manageApproval.fields.webhookUrl")}>
 						<Input id="webhook-create-url" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} />
 					</ApprovalFormField>
-					<ApprovalFormField id="webhook-create-secret" label={t("manageApproval.fields.signSecret")}>
-						<Input id="webhook-create-secret" type="password" value={signSecret} placeholder={t("manageApproval.secretPlaceholder")} onChange={(e) => setSignSecret(e.target.value)} />
-					</ApprovalFormField>
+					{input.kind !== "wecom" && (
+						<ApprovalFormField id="webhook-create-secret" label={t("manageApproval.fields.signSecret")}>
+							<Input id="webhook-create-secret" type="password" value={signSecret} placeholder={t("manageApproval.secretPlaceholder")} onChange={(e) => setSignSecret(e.target.value)} />
+						</ApprovalFormField>
+					)}
 					<ApprovalImpactCard icon="icon-[mdi--webhook]" title={t("manageApproval.afterActionTitle")} description={t("manageApproval.webhook.ops.create.impact")} />
 				</>
 			) : (
