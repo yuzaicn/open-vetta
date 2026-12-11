@@ -19,28 +19,34 @@ function createTestAssembly(options: {
 	const assembly: RuntimeHostSessionAssembly = {
 		lifecycle: {
 			sessionId: options.sessionId,
-			...(options.sessionPath ? { sessionPath: options.sessionPath } : {}),
+			sessionPath: options.sessionPath,
 			dispose: async () => {
 				await options.onDispose?.();
 			},
 		},
 		historyReader: { readHistory: () => [] },
 		historyController: {
-			prepareReEdit: async () => ({ text: "", cancelled: false }),
-			switchBranch: async () => ({ leafId: null }),
+			navigateForEdit: async () => ({ text: "", cancelled: false }),
+			switchBranch: async () => ({ leafId: "" }),
+			appendBranchSummary: async () => ({ entryId: "" }),
 			deleteMessage: async () => ({ leafId: null }),
 			replaceLastUserMessage: async () => ({ leafId: null }),
 			forkSession: async () => ({ path: "", text: "" }),
 			setName: async () => {},
 		},
 		modelController: {
-			setModel: async () => {},
+			selectModel: async () => {},
 			setThinkingLevel: () => {},
+			refreshAuth: async () => {},
 		},
 		modelView: {
 			readCurrentModel: () => undefined,
-			readThinkingLevel: () => "medium",
+			refreshAvailableModels: () => {},
+			readAvailableModels: () => [],
+			resolveApiKey: async () => undefined,
 		},
+		executionController: { isBusy: () => false, reconfigure: async () => {} },
+		configurationController: { setSteeringMode: () => {}, setFollowUpMode: () => {} },
 		workspaceView: {
 			readWorkingDirectory: () => undefined,
 		},
@@ -135,7 +141,12 @@ describe("RuntimeHost session recovery", () => {
 			code: KERNEL_ERROR_CODES.TURN_PERSISTENCE,
 		});
 		expect(
-			events.some((event) => event.type === "error" && event.error.code === KERNEL_ERROR_CODES.TURN_PERSISTENCE),
+			events.some(
+				(event) =>
+					event.type === "error" &&
+					"code" in event.error &&
+					event.error.code === KERNEL_ERROR_CODES.TURN_PERSISTENCE,
+			),
 		).toBe(true);
 
 		const recoveredState = await host.recoverSession(sessionId);

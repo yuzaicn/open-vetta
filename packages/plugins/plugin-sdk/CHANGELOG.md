@@ -7,9 +7,10 @@ All notable changes to `@vetta-org/plugin-sdk` are documented in this file.
 - `ctx.ai.complete` / `stream` 的请求体与 `ctx.ai.chat` 的 `user` 消息新增可选 `images` 字段（`PluginAiImageInput[]`），需要 Plugin API `^2.18.0`。此前插件只能做纯文本推理，无法让模型理解截图或附图；对不支持视觉的模型宿主显式报 `CAPABILITY_INVALID_INPUT`，不静默丢图。
 - `PluginComposerDraftApi` 新增可选 `readImages(): Promise<readonly PluginComposerDraftImage[]>`，需要 Plugin API `^2.18.0` 与既有权限 `conversation.draft.read`。输入框动作（如优化提示词）因此能安全读取用户已粘贴或附加的图片字节，而无需额外文件权限；旧宿主上该方法不存在，调用前判空即可。
 
-## [0.3.23] — 2026-12-09
+## [0.3.23] — 2026-12-10
 
-- 0.3.22 的类型声明构建不完整：manifest 结构里的 `defaultVisibility` 与 `surfaces` 退化成了 `any`，插件清单这两项失去类型检查；运行时代码不受影响。0.3.22 已标记为废弃，0.3.23 内容与它预期一致。
+- 离屏截图新增 `exactPixelRatio`：为 true 时按 `pixelRatio` 原样出图，低于显示器缩放也照办。此前 `pixelRatio` 只升不降，只要缩略图的画布也得拿到显示器分辨率的整张位图，宿主在浏览器 UI 线程上同步编码它（2880×1800 的 JPEG 约 27ms），截图一多就拖慢所有窗口的输入。页面缩放最低 0.25（Chromium 的下限），实际倍率看结果的 `scaleFactor`。旧宿主忽略这个字段、照常按显示器缩放出图，不需要为它提高 `pluginApiVersion` 下限。
+- 0.3.22 的类型声明构建不完整：manifest 结构里的 `defaultVisibility` 与 `surfaces` 退化成了 `any`，插件清单这两项失去类型检查；运行时代码不受影响。0.3.22 已标记为废弃，请直接升级到 0.3.23。
 
 ## [0.3.22] — 2026-12-09 [DEPRECATED]
 
