@@ -157,6 +157,11 @@ const EXPLICIT_SOURCE_TESTS = new Map([
 		"packages/theme-ui/src/settings/index.ts",
 		desktopTests("src/renderer/domains/settings/components/ModelsFetchedModelsDrawer.test.tsx"),
 	],
+	// 官方插件类型合同本身无独立单测，由桌面插件官方桥接测试消费验证。
+	[
+		"packages/plugins/plugin-sdk/src/official.ts",
+		desktopTests("src/renderer/domains/plugins/runtime/plugin-official-webhook.test.ts"),
+	],
 ]);
 
 function workspaceForFile(file) {

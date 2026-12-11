@@ -16,9 +16,13 @@ afterEach(() => {
 
 describe("createOfficialWebhookApi", () => {
 	it("uses the plugin capability session and keeps the public facade", async () => {
+		const createdInputs: Array<{ sessionId: string; input: unknown }> = [];
 		const webhook = {
 			listEndpoints: vi.fn().mockResolvedValue([endpoint]),
-			createEndpoint: vi.fn().mockResolvedValue(endpoint),
+			createEndpoint: vi.fn().mockImplementation(async (sessionId: string, createInput: unknown) => {
+				createdInputs.push({ sessionId, input: createInput });
+				return endpoint;
+			}),
 			sendMessage: vi.fn().mockResolvedValue({ ok: true }),
 		};
 		Object.defineProperty(globalThis, "window", {
@@ -46,8 +50,10 @@ describe("createOfficialWebhookApi", () => {
 
 		expect(assertOfficial).toHaveBeenCalledTimes(4);
 		expect(webhook.listEndpoints).toHaveBeenCalledWith("capability-session");
-		expect(webhook.createEndpoint).toHaveBeenCalledWith("capability-session", input);
-		expect(webhook.createEndpoint).toHaveBeenCalledWith("capability-session", wecomInput);
+		expect(createdInputs).toEqual([
+			{ sessionId: "capability-session", input },
+			{ sessionId: "capability-session", input: wecomInput },
+		]);
 		expect(webhook.sendMessage).toHaveBeenCalledWith("capability-session", "endpoint", { text: "hello" });
 	});
 });
