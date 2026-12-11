@@ -19,7 +19,7 @@ import { ImGatewaySupervisor, type ImGatewaySupervisorOptions } from "./im-super
 import { HostScheduler } from "./scheduler.js";
 import { SpecStore } from "./spec-store.js";
 import { IdempotencyTable } from "./trigger-guards.js";
-import { UdsServer } from "./uds-server.js";
+import { resolveIpcEndpoint, UdsServer } from "./uds-server.js";
 
 export interface HostDaemonConfig {
 	readonly hostId: string;
@@ -325,7 +325,7 @@ export async function startHostDaemon(
 		},
 	});
 
-	const adminSocketPath = overrides.adminSocketPath ?? join(dirname(config.udsPath), "admin.sock");
+	const adminSocketPath = resolveIpcEndpoint(overrides.adminSocketPath ?? join(dirname(config.udsPath), "admin.sock"));
 	const adminServer = await startAdminPairingServer(adminSocketPath, (pubKeyPem) => nonces.register(pubKeyPem));
 
 	await uds.listen();
@@ -357,8 +357,11 @@ async function startAdminPairingServer(
 	socketPath: string,
 	registerNonce: (publicKeyPem: string) => string,
 ): Promise<NetServer> {
-	mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
-	rmSync(socketPath, { force: true });
+	const isNamedPipe = socketPath.startsWith("\\\\.\\pipe\\");
+	if (!isNamedPipe) {
+		mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
+		rmSync(socketPath, { force: true });
+	}
 	const srv = createNetServer((socket) => {
 		let buf = "";
 		socket.on("data", (chunk: Buffer) => {
@@ -380,14 +383,20 @@ async function startAdminPairingServer(
 			}
 		});
 	});
-	await new Promise<void>((resolve) => srv.listen(socketPath, resolve));
-	chmodSync(socketPath, 0o600);
+	await new Promise<void>((resolve, reject) => {
+		srv.once("error", reject);
+		srv.listen(socketPath, () => {
+			srv.off("error", reject);
+			resolve();
+		});
+	});
+	if (!isNamedPipe) chmodSync(socketPath, 0o600);
 	return srv;
 }
 
 async function closeNetServer(srv: NetServer, socketPath: string): Promise<void> {
 	await new Promise<void>((resolve) => srv.close(() => resolve()));
-	rmSync(socketPath, { force: true });
+	if (!socketPath.startsWith("\\\\.\\pipe\\")) rmSync(socketPath, { force: true });
 }
 
 function resolveDefaultAgentId(specs: SpecStore): string {

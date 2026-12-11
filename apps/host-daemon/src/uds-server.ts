@@ -7,6 +7,15 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
+import { dirname } from "node:path";
+
+/** Windows 不支持普通文件系统路径作为 Unix socket，需映射为命名管道，POSIX 保持原路径。 */
+export function resolveIpcEndpoint(socketPath: string): string {
+	if (process.platform !== "win32") return socketPath;
+	if (socketPath.startsWith("\\\\.\\pipe\\")) return socketPath;
+	const hash = createHash("sha256").update(socketPath).digest("hex").slice(0, 24);
+	return `\\\\.\\pipe\\vetta-hostd-${hash}`;
+}
 
 export interface UdsServerOptions {
 	readonly socketPath: string;
@@ -32,21 +41,33 @@ export class UdsServer {
 	constructor(private readonly options: UdsServerOptions) {}
 
 	async listen(): Promise<void> {
-		mkdirSync(this.options.socketPath.replace(/\/[^/]+$/, ""), { recursive: true, mode: 0o700 });
-		rmSync(this.options.socketPath, { force: true });
-		this.server = createServer((socket) => {
+		const endpoint = resolveIpcEndpoint(this.options.socketPath);
+		const isNamedPipe = endpoint.startsWith("\\\\.\\pipe\\");
+		if (!isNamedPipe) {
+			mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
+			rmSync(endpoint, { force: true });
+		}
+		const srv = createServer((socket) => {
 			void this.handleConnection(socket);
 		});
-		await new Promise<void>((resolve) => this.server?.listen(this.options.socketPath, resolve));
-		// 0600：同机其他用户连目录都进不来。
-		chmodSync(this.options.socketPath, 0o600);
+		this.server = srv;
+		await new Promise<void>((resolve, reject) => {
+			srv.once("error", reject);
+			srv.listen(endpoint, () => {
+				srv.off("error", reject);
+				resolve();
+			});
+		});
+		// 0600：同机其他用户连目录都进不来（Windows 命名管道无 POSIX chmod）。
+		if (!isNamedPipe) chmodSync(endpoint, 0o600);
 	}
 
 	async close(): Promise<void> {
 		for (const socket of this.authenticated) socket.destroy();
 		this.authenticated.clear();
 		await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
-		rmSync(this.options.socketPath, { force: true });
+		const endpoint = resolveIpcEndpoint(this.options.socketPath);
+		if (!endpoint.startsWith("\\\\.\\pipe\\")) rmSync(endpoint, { force: true });
 	}
 
 	private async handleConnection(socket: Socket): Promise<void> {

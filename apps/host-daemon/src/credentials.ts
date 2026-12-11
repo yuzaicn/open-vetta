@@ -49,7 +49,8 @@ export class CredentialStore {
 	}
 
 	private fileFor(credentialRef: string): string {
-		return join(this.options.secretsDir, `${credentialRef}.secret`);
+		// Windows 文件名不允许冒号（NTFS 会当成备用数据流），落盘名统一转义。
+		return join(this.options.secretsDir, `${credentialRef.replaceAll(":", "%3A")}.secret`);
 	}
 
 	/** 只写不读：控制面只暴露写入，读取仅在本进程内发生。 */

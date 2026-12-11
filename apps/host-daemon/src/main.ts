@@ -2,6 +2,7 @@
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { loadConfig, startHostDaemon } from "./hostd.js";
+import { resolveIpcEndpoint } from "./uds-server.js";
 
 /** 经 SSH stdin 读入设备公钥 PEM，向本地 0600 admin.sock 申请一次性 bootstrapNonce（不进 argv/文件）。 */
 async function runPairNonceCommand(): Promise<void> {
@@ -13,7 +14,7 @@ async function runPairNonceCommand(): Promise<void> {
 		process.exit(2);
 	}
 	const udsPath = process.env.VETTA_HOSTD_UDS ?? "/run/vetta-hostd/runtime.sock";
-	const adminSocket = process.env.VETTA_HOSTD_ADMIN_SOCK ?? join(dirname(udsPath), "admin.sock");
+	const adminSocket = resolveIpcEndpoint(process.env.VETTA_HOSTD_ADMIN_SOCK ?? join(dirname(udsPath), "admin.sock"));
 	const response = await new Promise<{ ok: boolean; nonce?: string; error?: string }>((resolve, reject) => {
 		const sock = connect(adminSocket);
 		let buf = "";
