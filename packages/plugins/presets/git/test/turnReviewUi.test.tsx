@@ -13,6 +13,9 @@ import { ReviewCommentComposer } from "../src/components/ReviewAnnotations";
 import { setConversationApi, setGitCommand, setPanelOpener, setPanelResizer } from "../src/git/runtime";
 import { addReviewComment, getTurnReview, handleConversationEvent, requestReview, resetTurnReviews } from "../src/git/turnReview";
 
+const globalGitConfig = join(mkdtempSync(join(tmpdir(), "vetta-git-config-")), "gitconfig");
+writeFileSync(globalGitConfig, "[core]\n\tautocrlf = false\n\tsafecrlf = false\n");
+
 let root = "";
 
 vi.mock("@vetta-org/plugin-sdk", async (importOriginal) => {
@@ -30,7 +33,7 @@ vi.mock("@vetta-org/plugin-sdk", async (importOriginal) => {
 });
 
 const git = (...args: string[]): string =>
-	execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+	execFileSync("git", ["-c", `include.path=${globalGitConfig}`, ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_CONFIG_GLOBAL: globalGitConfig, GIT_CONFIG_NOSYSTEM: "1" } }).trim();
 const write = (path: string, content: string): void => writeFileSync(join(root, path), content);
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
 
