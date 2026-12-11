@@ -175,6 +175,8 @@ export interface DesktopSessionApi {
 	): Promise<RuntimeTurnPromptOutcome>;
 	continue(sessionId: string): Promise<void>;
 	abort(sessionId: string): Promise<void>;
+	/** 恢复因终态落盘失败而进入 recovery_required 的会话，返回最新快照。 */
+	recover(sessionId: string): Promise<DesktopSessionStateSnapshot>;
 	/** kernel 输入队列快照（ADR-0060）。 */
 	getQueueState(sessionId: string): Promise<RuntimeSessionQueueStateView>;
 	/** 在当前回复自然结束后压缩上下文；空闲时立即从队列执行。 */

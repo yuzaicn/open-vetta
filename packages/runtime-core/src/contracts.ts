@@ -280,6 +280,8 @@ export interface RuntimeTurnPromptOutcome {
 	/** Structured failure for a terminal failed turn. Kept on the prompt receipt so
 	 * retry adapters cannot mistake a failed turn for a successful one. */
 	readonly error?: SessionError;
+	/** True when terminal turn state could not be persisted and the session now requires recovery. */
+	readonly recoveryRequired?: boolean;
 	/** The durable turn identity when this receipt represents a completed turn. */
 	readonly turnId?: string;
 	readonly pendingCount?: number;
@@ -328,6 +330,8 @@ export interface SessionStateSnapshot {
 	thinkingLevel: ThinkingLevel;
 	executionMode: SessionExecutionMode;
 	isStreaming: boolean;
+	/** True when a prior turn failed to persist its terminal state and session recovery is required. */
+	recoveryRequired?: boolean;
 	messageCount: number;
 	/** Context window usage percentage (0-100), or null if unknown */
 	contextPercent: number | null;
@@ -542,6 +546,7 @@ export interface SessionFacade {
 	queuePromptIfRunning(sessionId: string, request: PromptRequest): Promise<RuntimeQueuePromptIfRunningOutcome>;
 	continue(sessionId: string): Promise<void>;
 	abort(sessionId: string): Promise<void>;
+	recoverSession?(sessionId: string): Promise<SessionStateSnapshot>;
 	invokeSessionExtension<Input, Output>(
 		sessionId: string,
 		token: SessionExtensionEndpointToken<Input, Output>,

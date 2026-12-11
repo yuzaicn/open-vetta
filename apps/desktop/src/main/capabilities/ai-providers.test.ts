@@ -177,7 +177,7 @@ describe("registerDesktopAiProviders multimodal support", () => {
 				message: "AI model does not support image input: openai/text-only",
 			});
 
-			expect(completeSimpleMock).not.toHaveBeenCalled();
+			expect(completeSimpleMock.mock.calls).toHaveLength(0);
 		} finally {
 			dispose.dispose();
 		}

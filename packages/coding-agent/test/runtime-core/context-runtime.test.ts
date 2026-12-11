@@ -83,6 +83,8 @@ describe("DefaultCodingAgentContextRuntime", () => {
 				_model: Model<Api>,
 				_apiKey: string,
 				customInstructions: string | undefined,
+				_signal: AbortSignal,
+				_context?: { reasoning?: string },
 			) => ({
 				summary: "shared public summary",
 				firstKeptEntryId: preparation.firstKeptEntryId,
@@ -146,6 +148,7 @@ describe("DefaultCodingAgentContextRuntime", () => {
 		]);
 		expect(hooks.runPreCompact).not.toHaveBeenCalled();
 		expect(hooks.runPostCompact).not.toHaveBeenCalled();
+		expect(generateCompaction.mock.calls[0]?.[5]).toEqual({ reasoning: "low" });
 		await bound.releaseTurnBinding?.();
 	});
 

@@ -194,6 +194,7 @@
     "stop": "Stop generating",
     "sending": "Working…",
     "teamLoading": "Loading team",
+    "sharedContextSummary": "Preparing shared team context",
     "waitingModel": "Waiting for model response",
     "retry": "Retry",
     "failed": "The team could not complete the request",

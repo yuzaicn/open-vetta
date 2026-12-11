@@ -207,6 +207,28 @@ describe("useTeamChatModel streaming flow", () => {
 
 		act(() => {
 			streamListener?.({
+				type: "desktop.team-shared-context-summary",
+				conversationId: baseSession.id,
+				requestId,
+				phase: "started",
+				timestamp: 1,
+			});
+		});
+		await waitFor(() => expect(result.current.model.pendingLabel).toBe("chat.sharedContextSummary"));
+
+		act(() => {
+			streamListener?.({
+				type: "desktop.team-shared-context-summary",
+				conversationId: baseSession.id,
+				requestId,
+				phase: "settled",
+				timestamp: 2,
+			});
+		});
+		await waitFor(() => expect(result.current.model.pendingLabel).toBe("chat.teamLoading"));
+
+		act(() => {
+			streamListener?.({
 				type: "desktop.team-model-request-started",
 				conversationId: baseSession.id,
 				memberId: leader.id,

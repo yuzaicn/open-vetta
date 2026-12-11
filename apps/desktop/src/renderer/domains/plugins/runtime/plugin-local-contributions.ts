@@ -49,6 +49,7 @@ export type ResolvedPluginWorkspaceViewContribution = PluginWorkspaceViewContrib
 
 export interface LoadedPlugin {
 	id: string;
+	activationId?: string;
 	name: string;
 	version: string;
 	defaultLocale: string;
@@ -70,7 +71,7 @@ export interface LoadedPlugin {
 	toolCallSlots: PluginToolCallSlotContribution[];
 	turnCards: PluginTurnCardContribution[];
 	workspaceViews: ResolvedPluginWorkspaceViewContribution[];
-	dispose(): Promise<void>;
+	dispose(options?: { immediate?: boolean }): Promise<void>;
 }
 
 export interface ResolvedPluginBottomPanelContribution extends PluginBottomPanelContribution {
@@ -122,9 +123,14 @@ export class PluginLocalContributions {
 		this.workspaceViews.length = 0;
 	}
 
-	toLoadedPlugin(plugin: InstalledPlugin, dispose: () => Promise<void>): LoadedPlugin {
+	toLoadedPlugin(
+		plugin: InstalledPlugin,
+		dispose: (options?: { immediate?: boolean }) => Promise<void>,
+		activationId?: string,
+	): LoadedPlugin {
 		return {
 			id: plugin.id,
+			...(activationId ? { activationId } : {}),
 			name: plugin.name,
 			version: plugin.activeVersion,
 			defaultLocale: plugin.defaultLocale,

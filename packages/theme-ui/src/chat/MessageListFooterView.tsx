@@ -111,13 +111,19 @@ export function MessageListFooterRetry({
 
 /** 不打断回合的一行提示（扁平，无边框）；用户可关闭。 */
 export function MessageListFooterNotice({
+	actionDisabled,
+	actionLabel,
 	dismissLabel,
 	label,
+	onAction,
 	onDismiss,
 }: {
-	readonly dismissLabel: string;
+	readonly actionDisabled?: boolean;
+	readonly actionLabel?: string;
+	readonly dismissLabel?: string;
 	readonly label: string;
-	readonly onDismiss: () => void;
+	readonly onAction?: () => void;
+	readonly onDismiss?: () => void;
 }): JSX.Element {
 	return (
 		<motion.div
@@ -129,14 +135,26 @@ export function MessageListFooterNotice({
 		>
 			<span className="icon-[solar--info-circle-linear] mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500/80" aria-hidden />
 			<span className="min-w-0 flex-1">{label}</span>
-			<button
-				type="button"
-				aria-label={dismissLabel}
-				onClick={onDismiss}
-				className="mt-0.5 shrink-0 text-muted-foreground/60 hover:text-foreground"
-			>
-				<span className="icon-[solar--close-circle-linear] block h-3.5 w-3.5" aria-hidden />
-			</button>
+			{actionLabel && onAction ? (
+				<button
+					type="button"
+					disabled={actionDisabled}
+					onClick={onAction}
+					className="shrink-0 rounded px-2 py-0.5 text-[12px] font-medium text-foreground bg-muted hover:bg-muted/80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{actionLabel}
+				</button>
+			) : null}
+			{onDismiss && dismissLabel ? (
+				<button
+					type="button"
+					aria-label={dismissLabel}
+					onClick={onDismiss}
+					className="mt-0.5 shrink-0 text-muted-foreground/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+				>
+					<span className="icon-[solar--close-circle-linear] block h-3.5 w-3.5" aria-hidden />
+				</button>
+			) : null}
 		</motion.div>
 	);
 }
