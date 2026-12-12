@@ -54,7 +54,9 @@ describe("UpdateCheckerAction", () => {
 				</I18nextProvider>
 			</Provider>,
 		);
-		expect(screen.getByText(/same channel you installed it from/).textContent).toContain("1.0.0");
+		expect(
+			screen.getByRole("button", { name: /same channel you installed it from/ }).getAttribute("aria-label"),
+		).toContain("1.0.0");
 		expect(screen.queryByRole("button", { name: settings.updaterCheck })).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: settings.updaterViewCurrent }));
 		expect(store.get(updaterCurrentNotesDialogOpenAtom)).toBe(true);

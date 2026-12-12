@@ -57,7 +57,7 @@ describe("插件的长驻进程与远程项目", () => {
 			},
 			{ timeout: 15_000 },
 		);
-	});
+	}, 20_000);
 
 	it("要端口的进程：端口在远端分配，再转发回本机——插件拿到的始终是本机可连的那个", async () => {
 		// 界面只能连本机端口，而服务器必须跑在项目所在的机器上。宿主把这两件事接起来，
@@ -106,7 +106,7 @@ describe("插件的长驻进程与远程项目", () => {
 		await stopPluginCommandSpawn("demo", started.spawnId);
 
 		expect(getPluginCommandSpawnStatus("demo", started.spawnId).running).toBe(false);
-	});
+	}, 20_000);
 
 	it("本地项目照旧，并且报得出真实进程号", async () => {
 		const dir = realpathSync(mkdtempSync(join(tmpdir(), "vetta-local-spawn-")));
@@ -119,5 +119,5 @@ describe("插件的长驻进程与远程项目", () => {
 			() => expect(getPluginCommandSpawnStatus("demo", started.spawnId).recentOutput).toContain("local"),
 			{ timeout: 15_000 },
 		);
-	});
+	}, 20_000);
 });

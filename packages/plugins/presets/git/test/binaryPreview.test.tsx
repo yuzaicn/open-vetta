@@ -41,6 +41,17 @@ const bytesOf = (data: Buffer | Uint8Array): string => [...data].join(",");
 const git = (...args: string[]): string =>
 	execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
+const globalGitConfig = join(mkdtempSync(join(tmpdir(), "vetta-git-config-")), "gitconfig");
+writeFileSync(globalGitConfig, "[core]\n\tautocrlf = false\n\tsafecrlf = false\n");
+
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
+/**
+ * Backed by a real `git` binary so hashes and byte handling match production.
+ * Every command must stay inside the temporary project.
+ */
 function fixtureCommand(): PluginCommandApi {
 	return {
 		appIcon: async () => null,
@@ -48,11 +59,11 @@ function fixtureCommand(): PluginCommandApi {
 			throw new Error("not used");
 		},
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped the project directory");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped the project directory");
 			try {
 				const stdout = execFileSync("git", args, {
 					cwd: root,
-					env: { ...process.env, HOME: home, ...options.env },
+					env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: globalGitConfig, GIT_CONFIG_NOSYSTEM: "1", ...options.env },
 					stdio: ["ignore", "pipe", "pipe"],
 				});
 				return { exitCode: 0, stdout: stdout.toString(options.stdoutEncoding ?? "utf8"), stderr: "" };

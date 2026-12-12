@@ -23,6 +23,13 @@ import {
 } from "../src/git/turnReview";
 import { snapshotFileDiff } from "../src/git/turnSnapshot";
 
+const globalGitConfig = join(mkdtempSync(join(tmpdir(), "vetta-git-config-")), "gitconfig");
+writeFileSync(globalGitConfig, "[core]\n\tautocrlf = false\n\tsafecrlf = false\n");
+
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
 /** A project directory under no version control git knows about (an SVN checkout, say). */
 let root: string;
 /** Stands in for the user's home: shadow repositories go to `<home>/.vetta/turn-snapshots`. */
@@ -50,12 +57,12 @@ function fixtureCommand(): PluginCommandApi {
 			throw new Error("not used");
 		},
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped the project directory");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped the project directory");
 			try {
 				const stdout = execFileSync("git", args, {
 					cwd: root,
 					encoding: "utf8",
-					env: { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: "1", ...options.env },
+					env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: globalGitConfig, GIT_CONFIG_NOSYSTEM: "1", ...options.env },
 					stdio: ["ignore", "pipe", "pipe"],
 					maxBuffer: 64 * 1024 * 1024,
 				});
@@ -195,7 +202,8 @@ describe("turn review in a directory that is not a Git repository", () => {
 		await hydrateTurnReviews();
 
 		const review = getTurnReview(root);
-		expect(review?.repo).toEqual({ kind: "shadow", root, gitDir: shadowDir() });
+		// 实现用模板串拼路径，Windows 上是正斜杠；与 join() 产生的分隔符归一后再比。
+		expect(review?.repo).toEqual({ kind: "shadow", root, gitDir: shadowDir().replaceAll("\\", "/") });
 		expect(await applyTurnFiles(root, ["app.ts"], "revert")).toEqual({ status: "done" });
 		expect(read("app.ts")).toBe("one\ntwo\nthree\n");
 	});

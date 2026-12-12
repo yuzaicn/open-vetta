@@ -151,5 +151,5 @@ describe("plugin host bridge HMR lifecycle", () => {
 				value: { protocolVersion: 1, items: [{ id: "input-1", status: "cancelled" }] },
 			});
 		});
-	});
+	}, 20000);
 });

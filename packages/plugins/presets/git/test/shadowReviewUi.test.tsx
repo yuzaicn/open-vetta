@@ -11,6 +11,13 @@ import { GitTurnCard } from "../src/components/GitTurnCard";
 import { setGitCommand, setPanelOpener, setPanelResizer } from "../src/git/runtime";
 import { handleConversationEvent, resetTurnReviews } from "../src/git/turnReview";
 
+const globalGitConfig = join(mkdtempSync(join(tmpdir(), "vetta-git-config-")), "gitconfig");
+writeFileSync(globalGitConfig, "[core]\n\tautocrlf = false\n\tsafecrlf = false\n");
+
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
 let root = "";
 /** Shadow snapshot repositories go to `<home>/.vetta/turn-snapshots`. */
 let home = "";
@@ -39,12 +46,12 @@ function fixtureCommand(): PluginCommandApi {
 			throw new Error("not used");
 		},
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped the project directory");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped the project directory");
 			try {
 				const stdout = execFileSync("git", args, {
 					cwd: root,
 					encoding: "utf8",
-					env: { ...process.env, HOME: home, ...options.env },
+					env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: globalGitConfig, GIT_CONFIG_NOSYSTEM: "1", ...options.env },
 					stdio: ["ignore", "pipe", "pipe"],
 				});
 				return { exitCode: 0, stdout, stderr: "" };

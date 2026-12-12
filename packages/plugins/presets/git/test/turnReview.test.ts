@@ -18,13 +18,20 @@ import {
 } from "../src/git/turnReview";
 import { parseNumstatZ, snapshotFileDiff } from "../src/git/turnSnapshot";
 
+const globalGitConfig = join(mkdtempSync(join(tmpdir(), "vetta-git-config-")), "gitconfig");
+writeFileSync(globalGitConfig, "[core]\n\tautocrlf = false\n\tsafecrlf = false\n");
+
+const sameCwd = (a: string | undefined, b: string) =>
+	// Windows 短路径（RUNNER~1）与大小写差异会让 realpath 后的 cwd 对不上，按文件系统语义归一后再比。
+	!!a && a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
 const PREFIX = join(tmpdir(), "vetta-git-turn-");
 let root: string;
 /** Plugin storage kept in memory; it outlives `resetTurnReviews`, as the disk outlives a restart. */
 const storageFiles = new Map<string, string>();
 
 const git = (...args: string[]): string =>
-	execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+	execFileSync("git", ["-c", `include.path=${globalGitConfig}`, ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_CONFIG_GLOBAL: globalGitConfig, GIT_CONFIG_NOSYSTEM: "1" } }).trim();
 const write = (path: string, content: string): void => writeFileSync(join(root, path), content);
 const read = (path: string): string => readFileSync(join(root, path), "utf8");
 
@@ -36,12 +43,12 @@ function fixtureCommand(): PluginCommandApi {
 			throw new Error("not used");
 		},
 		run: async (_file, args = [], options) => {
-			if (options?.cwd !== root) throw new Error("Fixture command escaped temporary repository");
+			if (!sameCwd(options?.cwd, root)) throw new Error("Fixture command escaped temporary repository");
 			try {
 				const stdout = execFileSync("git", args, {
 					cwd: root,
 					encoding: "utf8",
-					env: { ...process.env, ...options.env },
+					env: { ...process.env, GIT_CONFIG_GLOBAL: globalGitConfig, GIT_CONFIG_NOSYSTEM: "1", ...options.env },
 					stdio: ["ignore", "pipe", "pipe"],
 				});
 				return { exitCode: 0, stdout, stderr: "" };
